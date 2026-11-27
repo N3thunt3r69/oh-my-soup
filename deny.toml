@@ -45,7 +45,8 @@ exceptions = [
     # attach to our unmodified use.
     { allow = ["MPL-2.0"], crate = "challenge-bypass-ristretto@2.1.0" },
     { allow = ["MPL-2.0"], crate = "uluru@3.1.0" },
-    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs@1.0.9" },
+    # Mozilla CA data; ship the agreement with the native notices.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs@1.0.12" },
 ]
 
 [sources]

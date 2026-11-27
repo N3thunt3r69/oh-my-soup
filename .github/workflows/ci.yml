@@ -1225,6 +1225,9 @@ jobs:
          # is needed on this runner.
          - name: Build browser relay artifacts
            run: bun run --cwd packages/browser-relay build
+         - name: Assemble third-party notices
+           run: |
+              { cat packages/coding-agent/THIRD-PARTY-NOTICES.txt; printf '\n\n'; cat packages/natives/THIRD-PARTY-NOTICES.txt; } > THIRD-PARTY-NOTICES.txt
          # Generated after every other release asset is in place and before
          # the release is created, so SHA256SUMS.txt itself ships as an asset
          # and covers every other file uploaded alongside it.
@@ -1233,7 +1236,7 @@ jobs:
               bun run ci:release:checksums SHA256SUMS.txt \
                 packages/coding-agent/binaries/oms-* \
                 packages/browser-relay/dist/oms-browser-relay-extension.zip \
-                LICENSE
+                LICENSE THIRD-PARTY-NOTICES.txt
          - name: Create GitHub Release
            uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
            with:
@@ -1242,6 +1245,7 @@ jobs:
                  packages/coding-agent/binaries/oms-*
                  packages/browser-relay/dist/oms-browser-relay-extension.zip
                  LICENSE
+                 THIRD-PARTY-NOTICES.txt
                  SHA256SUMS.txt
               body_path: release-notes.md
               generate_release_notes: true
