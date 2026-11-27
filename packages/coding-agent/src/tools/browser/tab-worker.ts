@@ -19,6 +19,7 @@ import type {
 	MouseButton,
 	Page,
 	Protocol,
+	ProtocolType,
 	Realm,
 	SerializedAXNode,
 	Target,
@@ -59,6 +60,7 @@ import {
 	type ClipboardReadResult,
 } from "./emulation";
 import {
+	adoptInitialPage,
 	applyStealthPatches,
 	applyViewport,
 	BROWSER_PAGE_PROTOCOL_TIMEOUT_MS,
@@ -76,6 +78,7 @@ import {
 	puppeteerTimeoutError,
 	readPageViewport,
 } from "./launch";
+import type * as PageKit from "./tern/page-kit";
 import { extractReadableFromHtml, type ReadableExtractOptions, type ReadableFormat } from "./readable";
 import { assertTabPressArgs } from "./tab-arguments";
 import { selectorWaitOptions, type SelectorWaitOptions, waitForDetached, waitForSelectorHandle } from "./selector-wait";
@@ -262,6 +265,10 @@ import {
 } from "./tab-protocol";
 
 declare module "puppeteer-core" {
+	interface Browser {
+		/** The driver's protocol (`@internal` upstream, stripped from published types). */
+		readonly protocol: ProtocolType;
+	}
 	interface Frame {
 		/** Puppeteer's main JavaScript realm, retained by our pinned runtime patch. */
 		mainRealm(): Realm;
@@ -1592,10 +1599,43 @@ function frameDocumentKey(frame: Frame): string {
 	return `${frame._loaderId} ${frame.url()}`;
 }
 
+/** The DOM kit in this frame's isolated world. The extra handle accessor never crosses Tern's JSON wire. */
+interface DomObservationWorld {
+	__ompTernKit?: {
+		observe(options: PageKit.TernObserveOptions, root: Element | null): Observation;
+		observedElement(id: number): Element | null;
+	};
+}
+
+async function snapshotBidiDocument(
+	frame: Frame,
+	options: PageKit.TernObserveOptions,
+	root: ElementHandle | null = null,
+): Promise<Observation> {
+	const realm = frame.isolatedRealm();
+	const adopted = root && root.realm !== realm ? await realm.adoptHandle(root) : null;
+	try {
+		const read = (opts: PageKit.TernObserveOptions, element: Element | null) =>
+			(globalThis as unknown as DomObservationWorld).__ompTernKit?.observe(opts, element);
+		const element = adopted ?? root;
+		const existing = await realm.evaluate(read, options, element);
+		if (existing) return existing;
+		// Only the first observation of a document installs the kit. Chrome uses its AX tree
+		// instead, so it needn't load the generated page-side source at all.
+		const { TERN_KIT_SOURCE }: typeof PageKit = require("./tern/page-kit");
+		await realm.evaluate(TERN_KIT_SOURCE);
+		const snapshot = await realm.evaluate(read, options, element);
+		if (!snapshot) throw new ToolError("Camoufox's document changed during observation; run tab.observe() again.");
+		return snapshot;
+	} finally {
+		await adopted?.dispose().catch(() => undefined);
+	}
+}
+
 /** One frame's accessibility tree; ids observed in it resolve in that frame. */
 interface FrameSnapshot {
 	frame: Frame;
-	snapshot: SerializedAXNode;
+	snapshot: SerializedAXNode | Observation;
 }
 
 /**
@@ -1606,13 +1646,19 @@ interface FrameSnapshot {
  */
 async function snapshotFrames(
 	frames: Frame[],
-	options: { interestingOnly: boolean; root: ElementHandle | null; deadline: number; signal?: AbortSignal },
+	options: {
+		interestingOnly: boolean;
+		root: ElementHandle | null;
+		deadline: number;
+		signal?: AbortSignal;
+		dom?: PageKit.TernObserveOptions;
+	},
 ): Promise<FrameSnapshot[]> {
 	const snapshots = await Promise.all(
 		frames.map(async (frame): Promise<FrameSnapshot[]> => {
 			if (unresponsiveFrames.get(frame) === frameDocumentKey(frame)) return [];
 			const timeout = new Error(`Frame ${frame.url()} did not answer`);
-			let snapshot: SerializedAXNode | null;
+			let snapshot: FrameSnapshot["snapshot"] | null;
 			try {
 				snapshot = await withTimeout(
 					snapshotFrame(frame, options),
@@ -1634,8 +1680,8 @@ async function snapshotFrames(
 
 async function snapshotFrame(
 	frame: Frame,
-	options: { interestingOnly: boolean; root: ElementHandle | null },
-): Promise<SerializedAXNode | null> {
+	options: { interestingOnly: boolean; root: ElementHandle | null; dom?: PageKit.TernObserveOptions },
+): Promise<FrameSnapshot["snapshot"] | null> {
 	if (options.root) {
 		const owner = await frame.frameElement();
 		if (!owner) return null;
@@ -1647,6 +1693,7 @@ async function snapshotFrame(
 			await scoped.dispose().catch(() => undefined);
 		}
 	}
+	if (options.dom) return await snapshotBidiDocument(frame, options.dom);
 	return await frame.accessibility.snapshot({ interestingOnly: options.interestingOnly });
 }
 
@@ -1661,19 +1708,21 @@ function collectInteractiveObservationAncestors(node: SerializedAXNode, ancestor
 }
 
 /** Where an observed element lives; `tab.id(n)` resolves it to a handle on first use. */
-interface ObservedElement {
-	frame: Frame;
-	backendNodeId: number;
-	/**
-	 * Loader of the document `frame` showed when observed. Backend node ids are unique only within
-	 * one renderer process, so once the frame shows another document the id may name an unrelated node.
-	 */
-	loaderId: string;
-}
+type ObservedElement =
+	| { frame: Frame; domId: number }
+	| {
+			frame: Frame;
+			backendNodeId: number;
+			/**
+			 * Loader of the document `frame` showed when observed. Backend node ids are unique only within
+			 * one renderer process, so once the frame shows another document the id may name an unrelated node.
+			 */
+			loaderId: string;
+	  };
 
 /** Whether the frame has loaded another document since `element` was observed. */
 function isObservedDocumentGone(element: ObservedElement): boolean {
-	return element.frame._loaderId !== element.loaderId;
+	return "domId" in element ? element.frame.detached : element.frame._loaderId !== element.loaderId;
 }
 
 /**
@@ -1683,6 +1732,19 @@ function isObservedDocumentGone(element: ObservedElement): boolean {
  */
 async function resolveObservedElement(observed: ObservedElement): Promise<ElementHandle | null> {
 	if (isObservedDocumentGone(observed)) return null;
+	if ("domId" in observed) {
+		const node = await observed.frame
+			.isolatedRealm()
+			.evaluateHandle(
+				id => (globalThis as unknown as DomObservationWorld).__ompTernKit?.observedElement(id) ?? null,
+				observed.domId,
+			)
+			.catch(() => null);
+		const element = node?.asElement();
+		if (element) return element as ElementHandle;
+		await node?.dispose().catch(() => undefined);
+		return null;
+	}
 	let node: JSHandle;
 	try {
 		node = await observed.frame.mainRealm().adoptBackendNode(observed.backendNodeId);
@@ -2039,12 +2101,18 @@ export class WorkerCore {
 		try {
 			this.#mode = payload.mode;
 			this.#ownsPage = ownsPage(payload);
-			this.#uploads = new UploadStaging(payload.uploadDir);
+			this.#uploads = new UploadStaging(payload.uploadDir, payload.mode === "camoufox" ? "webDriverBiDi" : "cdp");
+			if (payload.mode === "camoufox" && payload.downloadsPath !== undefined)
+				throw new ToolError(
+					"Camoufox does not support the browser tool's CDP download tracking or download directory.",
+				);
 			const puppeteer = await loadPuppeteerInWorker(payload.safeDir);
 			registerSemanticQueryHandlers(puppeteer);
 			this.#browser = await connectPuppeteer(puppeteer, {
 				browserWSEndpoint: payload.browserWSEndpoint,
 				defaultViewport: null,
+				protocol: payload.mode === "camoufox" ? "webDriverBiDi" : "cdp",
+				acceptInsecureCerts: payload.mode === "camoufox" && payload.insecure === true,
 				protocolTimeout: BROWSER_PAGE_PROTOCOL_TIMEOUT_MS,
 			});
 			// Terminated while it connected: nothing will drop this connection later.
@@ -2057,7 +2125,17 @@ export class WorkerCore {
 			// page acquisition so the supervisor's cold-start budget bounds only the
 			// realm setup; page creation runs under the ready wait.
 			this.#transport.send({ type: "setup" });
-			if (payload.mode === "headless" || payload.page.kind === "create") {
+			if (payload.mode === "camoufox") {
+				this.#page = await adoptInitialPage(this.#browser);
+				// Puppeteer uses the BiDi browsing context id for this frame; there is no CDP target.
+				this.#targetId = devtoolsFrameId(this.#page.mainFrame());
+				this.#page.on("framenavigated", frame => {
+					unresponsiveFrames.delete(frame);
+					if (frame === this.#page?.mainFrame()) this.#clearElementCache();
+				});
+				this.#observeDialogs();
+				if (payload.dialogs) this.#applyDialogPolicy(payload.dialogs);
+			} else if (payload.mode === "headless" || payload.page.kind === "create") {
 				// Create the target directly so its id is reportable before
 				// Puppeteer waits for target/page initialization. If that wait
 				// wedges, the supervisor can still close the created target.
@@ -2095,16 +2173,20 @@ export class WorkerCore {
 				this.#observeDialogs();
 				if (payload.dialogs) this.#applyDialogPolicy(payload.dialogs);
 			}
-			const client = this.#page.mainFrame().client;
-			client.on("Page.frameNavigated", this.#onFrameNavigated);
-			client.on("Page.frameRequestedNavigation", this.#onFrameRequestedNavigation);
-			client.on("Page.navigatedWithinDocument", this.#onMainFrameNavigationSettled);
-			client.on("Page.frameStoppedLoading", this.#onMainFrameNavigationSettled);
-			client.on("Page.javascriptDialogOpening", this.#onDialogOpening);
-			client.on("Page.javascriptDialogClosed", this.#onDialogClosed);
-			client.on("OMS.debuggerDetached", this.#onDebuggerDetached);
+			if (payload.mode !== "camoufox") {
+				const client = this.#page.mainFrame().client;
+				client.on("Page.frameNavigated", this.#onFrameNavigated);
+				client.on("Page.frameRequestedNavigation", this.#onFrameRequestedNavigation);
+				client.on("Page.navigatedWithinDocument", this.#onMainFrameNavigationSettled);
+				client.on("Page.frameStoppedLoading", this.#onMainFrameNavigationSettled);
+				client.on("Page.javascriptDialogOpening", this.#onDialogOpening);
+				client.on("Page.javascriptDialogClosed", this.#onDialogClosed);
+				client.on("OMS.debuggerDetached", this.#onDebuggerDetached);
+				this.#webmcp = new WebMcpController(this.#page);
+				this.#tracing = new BrowserTracingController(this.#page);
+			}
 			this.#page.on("error", this.#onPageCrashed);
-			if (this.#ownsPage || (payload.mode === "attach" && payload.userDriven)) {
+			if (payload.mode !== "camoufox" && (this.#ownsPage || (payload.mode === "attach" && payload.userDriven))) {
 				// Background Chromium tabs stop producing frames, stalling rAF,
 				// IntersectionObserver, and input acknowledgements; in a visible browser a tab
 				// that was never selected drops trusted input outright. Keep the page
@@ -2113,20 +2195,22 @@ export class WorkerCore {
 				// this connection's session (on the relay, with the bridge's last session).
 				await this.#page.emulateFocusedPage(true);
 			}
-			this.#webmcp = new WebMcpController(this.#page);
 			await installVitalsObservers(this.#page);
 			await installCancelledReleaseGuard(this.#page);
 			if (payload.userAgent !== undefined) await applyUserAgentOverride(this.#page, payload.userAgent);
-			if (payload.insecure) this.#certificateOverride = await applyInsecure(this.#page);
-			this.#targetId = await targetIdForPage(this.#page);
+			if (payload.insecure && payload.mode !== "camoufox")
+				this.#certificateOverride = await applyInsecure(this.#page);
+			this.#targetId ??= await targetIdForPage(this.#page);
 			this.#initScripts = new InitScriptManager(this.#page);
 			for (const source of payload.initScripts ?? []) await this.#initScripts.add(source);
-			this.#userDriven = payload.mode !== "headless" && payload.userDriven === true;
-			this.#downloads = new DownloadManager(this.#browser, this.#page, this.#targetId, {
-				perTab: !this.#userDriven,
-				pageEvents: payload.mode === "attach" && payload.relay === true,
-			});
-			await this.#downloads.start(payload.downloadsPath);
+			this.#userDriven = payload.mode === "attach" && payload.userDriven === true;
+			if (payload.mode !== "camoufox") {
+				this.#downloads = new DownloadManager(this.#browser, this.#page, this.#targetId, {
+					perTab: !this.#userDriven,
+					pageEvents: payload.mode === "attach" && payload.relay === true,
+				});
+				await this.#downloads.start(payload.downloadsPath);
+			}
 			const baseUserAgent = await this.#page.evaluate(() => navigator.userAgent);
 			this.#emulation = new BrowserEmulationController(
 				this.#page,
@@ -2135,13 +2219,12 @@ export class WorkerCore {
 				baseUserAgent,
 			);
 			await this.#consoleCapture.install(this.#page);
-			this.#tracing = new BrowserTracingController(this.#page);
 			this.#network = new BrowserNetworkManager(this.#page, payload.allowedDomains);
 			await this.#network.start();
 			// A window oms does not size (visible, attached, relay) takes a viewport only when the open asks for one,
 			// after the steps that can fail, so a failed open leaves a borrowed tab at its own size. Without `scale` it
 			// keeps the window's own device scale (0).
-			if (payload.viewport && (payload.mode === "attach" || payload.emulateViewport === false)) {
+			if (payload.viewport && (payload.mode !== "headless" || payload.emulateViewport === false)) {
 				await this.#page.setViewport({
 					...payload.viewport,
 					deviceScaleFactor: payload.viewport.deviceScaleFactor ?? 0,
@@ -2772,8 +2855,6 @@ export class WorkerCore {
 		active: ActiveRun,
 	): TabApi {
 		const page = this.#requirePage();
-		const webmcp = this.#webmcp;
-		if (!webmcp) throw new ToolError("Tab worker WebMCP handling is not initialized");
 		const { budgetBound, quickOpMs, actionOpMs } = resolveOpTimeouts(timeoutMs);
 		const waitMs = (explicit?: number): number => resolveWaitTimeout(timeoutMs, explicit);
 		const INF = Number.POSITIVE_INFINITY;
@@ -3156,15 +3237,18 @@ export class WorkerCore {
 					}),
 				),
 			recording: () => op("tab.recording()", quickOpMs, () => Promise.resolve(this.#recording.status())),
-			webmcpList: opts => op("tab.webmcpList()", quickOpMs, sig => untilAborted(sig, () => webmcp.list(opts, sig))),
+			webmcpList: opts =>
+				op("tab.webmcpList()", quickOpMs, sig => untilAborted(sig, () => this.#requireWebMcp().list(opts, sig))),
 			webmcpInvoke: (toolName, params, opts) => {
 				const w = waitMs(opts?.timeout);
 				return op(`tab.webmcpInvoke(${JSON.stringify(toolName)})`, w, sig =>
-					untilAborted(sig, () => webmcp.invoke(toolName, params, opts, sig)),
+					untilAborted(sig, () => this.#requireWebMcp().invoke(toolName, params, opts, sig)),
 				);
 			},
 			webmcpEvents: opts =>
-				op("tab.webmcpEvents()", quickOpMs, sig => untilAborted(sig, () => webmcp.events(opts, sig))),
+				op("tab.webmcpEvents()", quickOpMs, sig =>
+					untilAborted(sig, () => this.#requireWebMcp().events(opts, sig)),
+				),
 			a11y: opts =>
 				read("tab.a11y()", budgetBound, async sig => {
 					const result = await untilAborted(sig, () => runA11yAudit(page, opts));
@@ -3519,17 +3603,21 @@ export class WorkerCore {
 				throw new ToolError(`tab.observe: selector ${JSON.stringify(options.selector)} matched no element`);
 			}
 		}
-		let snapshot: SerializedAXNode | null;
+		const dom = this.#mode === "camoufox" ? { includeAll, viewportOnly, compact: options.compact } : undefined;
+		let snapshot: FrameSnapshot["snapshot"] | null;
 		let frameSnapshots: FrameSnapshot[];
 		try {
-			snapshot = (await untilAborted(options.signal, () =>
-				page.accessibility.snapshot({ interestingOnly: !includeAll, root: root ?? undefined }),
-			)) as SerializedAXNode | null;
+			snapshot = await untilAborted<FrameSnapshot["snapshot"] | null>(options.signal, () =>
+				dom
+					? snapshotBidiDocument(page.mainFrame(), dom, root)
+					: page.accessibility.snapshot({ interestingOnly: !includeAll, root: root ?? undefined }),
+			);
 			frameSnapshots = await snapshotFrames(page.mainFrame().childFrames(), {
 				interestingOnly: !includeAll,
 				root,
 				deadline: Date.now() + FRAME_SNAPSHOT_TIMEOUT_MS,
 				signal: options.signal,
+				dom,
 			});
 		} finally {
 			await root?.dispose().catch(() => undefined);
@@ -3539,6 +3627,13 @@ export class WorkerCore {
 		const interactiveAncestors = new Set<SerializedAXNode>();
 		const trees: FrameSnapshot[] = [{ frame: page.mainFrame(), snapshot }, ...frameSnapshots];
 		for (const tree of trees) {
+			if ("elements" in tree.snapshot) {
+				for (const entry of tree.snapshot.elements) {
+					entry.id = this.observeElement({ frame: tree.frame, domId: entry.id });
+					entries.push(entry);
+				}
+				continue;
+			}
 			if (options.compact) collectInteractiveObservationAncestors(tree.snapshot, interactiveAncestors);
 			await collectObservationEntries(this, tree.frame, tree.snapshot, entries, {
 				includeAll,
@@ -3547,6 +3642,7 @@ export class WorkerCore {
 				interactiveAncestors,
 			});
 		}
+		if ("elements" in snapshot) return { ...snapshot, elements: entries };
 		const scroll = (await untilAborted(options.signal, () =>
 			page.evaluate(() => {
 				const win = globalThis as unknown as {
@@ -3617,14 +3713,19 @@ export class WorkerCore {
 				: asElementHandle(await untilAborted(signal, () => page.$(normalizeSelector(selector))));
 		let captured: { comparison: Uint8Array; image: Uint8Array };
 		try {
-			captured = await whileDrawing(page, signal, async () => {
-				const comparison = await captureScreenshotBuffer(page, opts, signal, resolveSelector, "png");
-				const image =
-					captureFormat === "png"
-						? comparison
-						: await captureScreenshotBuffer(page, opts, signal, resolveSelector, captureFormat);
-				return { comparison, image };
-			});
+			captured = await whileDrawing(
+				page,
+				signal,
+				async () => {
+					const comparison = await captureScreenshotBuffer(page, opts, signal, resolveSelector, "png");
+					const image =
+						captureFormat === "png"
+							? comparison
+							: await captureScreenshotBuffer(page, opts, signal, resolveSelector, captureFormat);
+					return { comparison, image };
+				},
+				page.browser().protocol,
+			);
 		} finally {
 			await cleanupAnnotations();
 		}
@@ -3690,8 +3791,11 @@ export class WorkerCore {
 		const page = this.#requirePage();
 		const absoluteBaseline = resolveToCwd(baselinePath, session.cwd);
 		const baseline = await untilAborted(signal, () => fs.promises.readFile(absoluteBaseline));
-		const current = await whileDrawing(page, signal, () =>
-			captureScreenshotBuffer(page, {}, signal, async () => null, "png"),
+		const current = await whileDrawing(
+			page,
+			signal,
+			() => captureScreenshotBuffer(page, {}, signal, async () => null, "png"),
+			page.browser().protocol,
 		);
 		const diff = createPngDiff(baseline, current);
 		const threshold = screenshotThreshold(opts.threshold);
@@ -3976,6 +4080,10 @@ export class WorkerCore {
 	/** Best-effort `Page.stopLoading` so an abandoned navigation cannot stall later ops. */
 	async #stopLoading(): Promise<void> {
 		try {
+			if (this.#mode === "camoufox") {
+				await this.#requirePage().evaluate("window.stop()");
+				return;
+			}
 			const session = await this.#requirePage().createCDPSession();
 			try {
 				await session.send("Page.stopLoading");
@@ -4028,8 +4136,13 @@ export class WorkerCore {
 		await this.#certificateOverride?.detach().catch(() => undefined);
 		this.#certificateOverride = undefined;
 		this.#emulation?.dispose();
-		if (this.#ownsPage && !keepPage && page && !page.isClosed()) await page.close().catch(() => undefined);
-		if (this.#browser?.connected) this.#browser.disconnect();
+		if (this.#mode === "camoufox") {
+			// Close the engine, not just its initial tab. The supervisor owns the process if this worker hangs.
+			await this.#browser?.close();
+		} else {
+			if (this.#ownsPage && !keepPage && page && !page.isClosed()) await page.close().catch(() => undefined);
+			if (this.#browser?.connected) this.#browser.disconnect();
+		}
 		this.#transport.send({ type: "closed" });
 		this.#transport.close();
 	}
@@ -4054,7 +4167,17 @@ export class WorkerCore {
 		return this.#network;
 	}
 
+	#requireWebMcp(): WebMcpController {
+		if (!this.#webmcp)
+			throw new ToolError("WebMCP requires Chromium's DevTools WebMCP domain; it is not available on Camoufox.");
+		return this.#webmcp;
+	}
+
 	#requireTracing(): BrowserTracingController {
+		if (this.#mode === "camoufox")
+			throw new ToolError(
+				"Tracing, profiling and metrics require Chromium's DevTools protocol; they are not available on Camoufox.",
+			);
 		if (!this.#tracing) throw new ToolError("Tab worker tracing is not initialized");
 		return this.#tracing;
 	}
@@ -4065,6 +4188,10 @@ export class WorkerCore {
 	}
 
 	#requireDownloads(): DownloadManager {
+		if (this.#mode === "camoufox")
+			throw new ToolError(
+				"Download tracking requires Chromium's DevTools protocol; it is not available on Camoufox.",
+			);
 		if (!this.#downloads) throw new ToolError("Tab worker downloads are not initialized");
 		return this.#downloads;
 	}

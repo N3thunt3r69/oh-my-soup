@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	$which,
 	getCamoufoxDir,
@@ -12,10 +11,13 @@ import {
 	removeWithRetries,
 	toError,
 	untilAborted,
+	withFileLock,
 	withTimeout,
 } from "@oh-my-soup/pi-utils";
 import type * as BrowsersNs from "@oh-my-soup/pi-utils/browsers";
 import type { BunFile } from "bun";
+import territoryInfoAsset from "camoufox-js/dist/data-files/territoryInfo.xml" with { type: "file" };
+import webglDataAsset from "camoufox-js/dist/data-files/webgl_data.db" with { type: "file" };
 import type {
 	Browser,
 	CDPSession,
@@ -257,34 +259,29 @@ export async function loadPuppeteerInWorker(safeDir: string): Promise<typeof Pup
 // Camoufox engine
 // =====================================================================
 
-// Keep Camoufox's native dependency graph out of ordinary Chromium startup;
-// pin its engine cache before the lazy package resolution used by web search.
+// pkgman reads this at module initialization, before either tab or search clients launch.
 process.env.CAMOUFOX_INSTALL_DIR ??= getCamoufoxDir();
 
 interface CamoufoxAsset {
-	moduleSpecifier: string;
+	sourcePath: string;
 	cacheFileName: string;
 	byteLength: number;
 	sha256: string;
 }
 
 const CAMOUFOX_TERRITORY_INFO: CamoufoxAsset = {
-	moduleSpecifier: "camoufox-js/dist/data-files/territoryInfo.xml",
+	sourcePath: territoryInfoAsset,
 	cacheFileName: "territoryInfo.8a14f0f5614bd6072ea6a67f267b9a1754c3fde09d05dc34c992adde4cf89f94.xml",
 	byteLength: 154_377,
 	sha256: "8a14f0f5614bd6072ea6a67f267b9a1754c3fde09d05dc34c992adde4cf89f94",
 };
 
 const CAMOUFOX_WEBGL_DATA: CamoufoxAsset = {
-	moduleSpecifier: "camoufox-js/dist/data-files/webgl_data.db",
+	sourcePath: webglDataAsset,
 	cacheFileName: "webgl_data.d293cabe7b546bf4ac3a2fb6c3cb6aee9891910659299d61fa2c88944d38c45d.db",
 	byteLength: 266_240,
 	sha256: "d293cabe7b546bf4ac3a2fb6c3cb6aee9891910659299d61fa2c88944d38c45d",
 };
-
-function resolveCamoufoxAssetSource(asset: CamoufoxAsset): string {
-	return fileURLToPath(import.meta.resolve(asset.moduleSpecifier));
-}
 
 async function isCachedCamoufoxAsset(filePath: string, byteLength: number): Promise<boolean> {
 	try {
@@ -295,14 +292,14 @@ async function isCachedCamoufoxAsset(filePath: string, byteLength: number): Prom
 	}
 }
 
-async function materializeCamoufoxAsset(asset: CamoufoxAsset): Promise<string> {
-	const cacheDir = path.join(process.env.CAMOUFOX_INSTALL_DIR ?? getCamoufoxDir(), "js-assets");
+async function materializeCamoufoxAsset(asset: CamoufoxAsset, cacheDir: string): Promise<string> {
 	const targetPath = path.join(cacheDir, asset.cacheFileName);
 	if (await isCachedCamoufoxAsset(targetPath, asset.byteLength)) return targetPath;
 
 	let bytes: Uint8Array;
 	try {
-		bytes = new Uint8Array(await Bun.file(resolveCamoufoxAssetSource(asset)).arrayBuffer());
+		// File imports are absolute in source/standalone mode and relative to dist/cli.js in the npm bundle.
+		bytes = await Bun.file(path.resolve(import.meta.dir, asset.sourcePath)).bytes();
 	} catch (error) {
 		throw new ToolError(`Failed to read bundled Camoufox asset ${asset.cacheFileName}: ${(error as Error).message}`);
 	}
@@ -311,7 +308,7 @@ async function materializeCamoufoxAsset(asset: CamoufoxAsset): Promise<string> {
 	}
 
 	await fs.promises.mkdir(cacheDir, { recursive: true });
-	const stagingPath = `${targetPath}.${process.pid}.tmp`;
+	const stagingPath = `${targetPath}.${crypto.randomUUID()}.tmp`;
 	try {
 		await Bun.write(stagingPath, bytes);
 		try {
@@ -337,9 +334,10 @@ let camoufoxAssetsPromise: Promise<void> | undefined;
 async function ensureCamoufoxAssets(): Promise<void> {
 	if (camoufoxAssetsPromise) return camoufoxAssetsPromise;
 	camoufoxAssetsPromise = (async () => {
+		const cacheDir = path.join(process.env.CAMOUFOX_INSTALL_DIR ?? getCamoufoxDir(), "js-assets");
 		const [territoryInfoPath, webglDataPath] = await Promise.all([
-			process.env.CAMOUFOX_TERRITORY_INFO_PATH ?? materializeCamoufoxAsset(CAMOUFOX_TERRITORY_INFO),
-			process.env.CAMOUFOX_WEBGL_DATA_PATH ?? materializeCamoufoxAsset(CAMOUFOX_WEBGL_DATA),
+			process.env.CAMOUFOX_TERRITORY_INFO_PATH ?? materializeCamoufoxAsset(CAMOUFOX_TERRITORY_INFO, cacheDir),
+			process.env.CAMOUFOX_WEBGL_DATA_PATH ?? materializeCamoufoxAsset(CAMOUFOX_WEBGL_DATA, cacheDir),
 		]);
 		process.env.CAMOUFOX_TERRITORY_INFO_PATH ??= territoryInfoPath;
 		process.env.CAMOUFOX_WEBGL_DATA_PATH ??= webglDataPath;
@@ -352,64 +350,68 @@ async function ensureCamoufoxAssets(): Promise<void> {
 
 /** Verify that bundled Camoufox datasets materialize as real, readable files. */
 export async function smokeTestCamoufoxAssets(): Promise<void> {
-	await ensureCamoufoxAssets();
-	const territoryInfoPath = process.env.CAMOUFOX_TERRITORY_INFO_PATH;
-	const webglDataPath = process.env.CAMOUFOX_WEBGL_DATA_PATH;
-	if (!territoryInfoPath || !webglDataPath) throw new Error("Camoufox asset paths were not configured");
-
-	const [territoryInfo, webglData] = await Promise.all([
-		fs.promises.readFile(territoryInfoPath),
-		fs.promises.readFile(webglDataPath),
-	]);
-	if (Bun.SHA256.hash(territoryInfo, "hex") !== CAMOUFOX_TERRITORY_INFO.sha256) {
-		throw new Error("Camoufox territory dataset failed smoke-test integrity validation");
-	}
-	if (Bun.SHA256.hash(webglData, "hex") !== CAMOUFOX_WEBGL_DATA.sha256) {
-		throw new Error("Camoufox WebGL dataset failed smoke-test integrity validation");
-	}
-
-	// Lazy because only the distribution smoke probe needs to open the materialized database directly.
-	const { Database } = await import("bun:sqlite");
-	const db = new Database(webglDataPath, { readonly: true });
+	// This distribution-only import opens the generator's packaged JSON and ZIP files; no engine or network needed.
+	await import("camoufox-js/dist/fingerprints.js");
+	const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "oms-camoufox-assets-"));
 	try {
-		if (!db.query("SELECT 1 AS ok FROM webgl_fingerprints LIMIT 1").get()) {
-			throw new Error("Camoufox WebGL dataset contains no fingerprints");
+		// A fresh cache proves that the distribution itself supplies both integrity-checked assets.
+		await materializeCamoufoxAsset(CAMOUFOX_TERRITORY_INFO, dir);
+		const webglDataPath = await materializeCamoufoxAsset(CAMOUFOX_WEBGL_DATA, dir);
+		// Only this distribution probe opens the materialized SQLite database directly.
+		const { Database } = await import("bun:sqlite");
+		const db = new Database(webglDataPath, { readonly: true });
+		try {
+			if (!db.query("SELECT 1 AS ok FROM webgl_fingerprints LIMIT 1").get()) {
+				throw new Error("Camoufox WebGL dataset contains no fingerprints");
+			}
+		} finally {
+			db.close();
 		}
 	} finally {
-		db.close();
+		await fs.promises.rm(dir, { recursive: true, force: true });
 	}
-}
-
-interface CamoufoxPkgman {
-	camoufoxPath(downloadIfMissing?: boolean): unknown;
-	CamoufoxFetcher: new () => { install(): Promise<void> };
 }
 
 let camoufoxEnginePromise: Promise<string> | undefined;
 /**
- * Resolve the Camoufox engine executable, downloading it (~490 MB,
- * sha256-verified) on first use via camoufox-js's pkgman. Cached for the
- * process; a failed download resets the cache so the next attempt retries.
+ * Resolve the installed executable. pkgman installs the engine on first use;
+ * a failed install resets the promise so a later launch can retry.
  */
 export async function ensureCamoufoxEngine(): Promise<string> {
 	if (camoufoxEnginePromise) return camoufoxEnginePromise;
 	camoufoxEnginePromise = (async () => {
-		// Camoufox's optional native dependency tree loads only when a browser-backed search needs it.
-		const pkgman = (await import("camoufox-js/dist/pkgman.js")) as unknown as CamoufoxPkgman;
+		// pkgman must initialize after CAMOUFOX_INSTALL_DIR is set.
+		const pkgman = await import("camoufox-js/dist/pkgman.js");
+		const installedExecutable = (): string => {
+			// launchPath() alone starts a detached download for a missing/outdated installation.
+			pkgman.camoufoxPath(false);
+			return pkgman.launchPath();
+		};
 		try {
-			return String(pkgman.camoufoxPath(false));
+			return installedExecutable();
 		} catch {
-			logger.warn("Downloading Camoufox engine (first browser use)", {
-				installDir: process.env.CAMOUFOX_INSTALL_DIR,
-			});
-			try {
-				const fetcher = new pkgman.CamoufoxFetcher();
-				await fetcher.install();
-				return String(pkgman.camoufoxPath(false));
-			} catch (error) {
-				throw new ToolError(`Failed to install the Camoufox engine: ${(error as Error).message}`);
-			}
+			// First use, or a supported version.json whose executable is missing.
 		}
+		const installDir = String(pkgman.INSTALL_DIR);
+		await fs.promises.mkdir(path.dirname(installDir), { recursive: true });
+		return withFileLock(
+			`${installDir}.install`,
+			async () => {
+				try {
+					return installedExecutable();
+				} catch {
+					// pkgman replaces the entire directory. Recheck after acquiring the lock before installing.
+				}
+				logger.warn("Downloading Camoufox engine (first browser use)", { installDir });
+				try {
+					await new pkgman.CamoufoxFetcher().install();
+					return installedExecutable();
+				} catch (error) {
+					throw new ToolError(`Failed to install the Camoufox engine: ${(error as Error).message}`);
+				}
+			},
+			{ retries: 5 * 60 + 1, retryDelayMs: 1_000 },
+		);
 	})().catch(error => {
 		camoufoxEnginePromise = undefined;
 		throw error;
@@ -419,23 +421,9 @@ export async function ensureCamoufoxEngine(): Promise<string> {
 
 export interface CamoufoxLaunchSpec {
 	executablePath: string;
+	args: string[];
 	env: Record<string, string>;
 	firefoxUserPrefs: Record<string, unknown>;
-}
-
-interface CamoufoxApi {
-	launchOptions(options: { headless: boolean }): Promise<{
-		executablePath: string;
-		env: Record<string, string>;
-		firefoxUserPrefs: Record<string, unknown>;
-	}>;
-}
-
-let camoufoxApiPromise: Promise<CamoufoxApi> | undefined;
-// Dynamic import keeps Camoufox's optional native dependencies out of ordinary browser startup.
-function loadCamoufox(): Promise<CamoufoxApi> {
-	camoufoxApiPromise ??= import("camoufox-js") as unknown as Promise<CamoufoxApi>;
-	return camoufoxApiPromise;
 }
 
 /**
@@ -444,14 +432,14 @@ function loadCamoufox(): Promise<CamoufoxApi> {
  * and the CAMOU_CONFIG_* environment chunks the engine reads at startup.
  */
 export async function buildCamoufoxLaunchSpec(opts: { headless: boolean }): Promise<CamoufoxLaunchSpec> {
-	await Promise.all([ensureCamoufoxAssets(), ensureCamoufoxEngine()]);
-	const { launchOptions } = await loadCamoufox();
-	const options = await launchOptions({ headless: opts.headless });
-	return {
-		executablePath: String(options.executablePath),
-		env: options.env,
-		firefoxUserPrefs: options.firefoxUserPrefs,
-	};
+	// The installer replaces its entire directory, including js-assets. Materialize only after it finishes.
+	await ensureCamoufoxEngine();
+	await ensureCamoufoxAssets();
+	// This builder reads dataset paths at import time and loads a platform-specific native dependency.
+	// The package root also loads the unrelated Playwright driver.
+	const { launchOptions } = await import("camoufox-js/dist/utils.js");
+	// camoufox-js declares a generic record; these are the fields its options builder returns for Firefox.
+	return (await launchOptions({ headless: opts.headless })) as CamoufoxLaunchSpec;
 }
 
 /**
@@ -465,17 +453,24 @@ export async function buildCamoufoxLaunchSpec(opts: { headless: boolean }): Prom
  */
 export async function launchCamoufoxBrowser(
 	puppeteer: typeof Puppeteer,
-	opts: { headless: boolean },
+	opts: { headless: boolean; insecure?: boolean; signal?: AbortSignal },
 ): Promise<Browser> {
+	opts.signal?.throwIfAborted();
 	const spec = await buildCamoufoxLaunchSpec(opts);
+	opts.signal?.throwIfAborted();
 	return await puppeteer.launch({
 		browser: "firefox",
+		protocol: "webDriverBiDi",
 		executablePath: spec.executablePath,
+		args: spec.args,
 		headless: opts.headless,
+		acceptInsecureCerts: opts.insecure ?? false,
+		signal: opts.signal,
+		// Return ownership of the process before waiting for its first page; callers reap it if adoption fails.
+		waitForInitialPage: false,
 		extraPrefsFirefox: spec.firefoxUserPrefs,
 		env: spec.env,
-		// Never force a viewport: Camoufox pins the window to its spoofed screen
-		// size, and a conflicting viewport request is itself a fingerprint tell.
+		// Firefox owns the initial window size; do not resize it when adopting its tab.
 		defaultViewport: null,
 		protocolTimeout: BROWSER_PROTOCOL_TIMEOUT_MS,
 	});
@@ -487,8 +482,10 @@ export async function launchCamoufoxBrowser(
  * initial `about:blank` tab is the only page a tab worker ever gets.
  */
 export async function adoptInitialPage(browser: Browser): Promise<Page> {
-	const pages = await browser.pages();
-	const page = pages[0];
+	const [initialPage] = await browser.pages();
+	if (initialPage) return initialPage;
+	const target = await browser.waitForTarget(candidate => candidate.type() === "page");
+	const page = await target.page();
 	if (!page) throw new ToolError("Camoufox launched without an initial page");
 	return page;
 }
@@ -648,19 +645,6 @@ export async function ensureSignInChromiumExecutable(): Promise<string | undefin
 				"Set PUPPETEER_EXECUTABLE_PATH to a Chrome or Chromium binary.",
 		);
 	}
-}
-
-/**
- * Whether launching managed Chromium would first download Chrome for Testing,
- * as {@link ensureChromiumExecutable} decides: no `PUPPETEER_EXECUTABLE_PATH`,
- * no usable system Chrome where one is preferred (every platform but macOS),
- * and no Chrome for Testing under ~/.oms/puppeteer yet.
- */
-export async function chromiumNeedsDownload(): Promise<boolean> {
-	if (process.env.PUPPETEER_EXECUTABLE_PATH) return false;
-	if (process.platform !== "darwin" && (await resolveSystemChromium())) return false;
-	const managed = await managedChromiumLocation();
-	return managed !== undefined && !fs.existsSync(managed.executablePath);
 }
 
 /** Where this host's Chrome for Testing build lives under ~/.oms/puppeteer; undefined when platform detection fails. */

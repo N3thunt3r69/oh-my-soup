@@ -818,6 +818,43 @@ async function queryRoleInAXTree(root: ElementHandle, query: RoleQuery, limit: n
 	return matches;
 }
 
+// The DOM kit and BiDi selectors must agree on roles and names even for substring name filters.
+// Construct this evaluator only in workers that use it; Puppeteer serializes it into the page.
+type DomRoleQuery = (root: Element, selector: string, limit: number) => Element[];
+let bidiRoleQuery: DomRoleQuery | undefined;
+
+async function queryRole(
+	root: ElementHandle,
+	selector: string,
+	limit: number,
+	query?: RoleQuery,
+): Promise<ElementHandle[]> {
+	if (root.frame.page().browser().protocol !== "webDriverBiDi")
+		return await queryRoleInAXTree(root, query ?? parseRoleSelector(selector), limit);
+	bidiRoleQuery ??= new Function(
+		"root",
+		"selector",
+		"limit",
+		`
+		const matches = (${roleRules.toString()})().query(root, selector);
+		if (matches.length > limit) matches.length = limit;
+		return matches;
+	`,
+	) as DomRoleQuery;
+	const list = await root.evaluateHandle(bidiRoleQuery, selector, limit);
+	try {
+		const matches: ElementHandle[] = [];
+		for (const property of (await list.getProperties()).values()) {
+			const element = property.asElement();
+			if (element) matches.push(element);
+			else await property.dispose();
+		}
+		return matches;
+	} finally {
+		await list.dispose();
+	}
+}
+
 /**
  * Puppeteer's `waitFor` for Chromium `role/` selectors, polling the accessibility tree from Node: the first match, once
  * visible if `visible` is set; with `hidden`, null once there is no match or the first is hidden. Like Puppeteer's own,
@@ -846,7 +883,7 @@ async function waitForRole(
 					// A navigation replaces the document, so read it anew on each poll.
 					const root = element ?? ((await realm.evaluateHandle(() => document)) as unknown as ElementHandle);
 					try {
-						[found] = await queryRoleInAXTree(root, query, 1);
+						[found] = await queryRole(root, selector, 1, query);
 					} finally {
 						if (root !== element) await root.dispose();
 					}
@@ -894,8 +931,8 @@ interface QueryHandlerRegistry {
 }
 
 /**
- * Register the browser tool's semantic selector prefixes on a worker-local Puppeteer instance. `role/` resolves in
- * Node through Chrome's accessibility tree ({@link queryRoleInAXTree}); {@link roleRules} serves only the Tern kit.
+ * Register the browser tool's semantic selector prefixes. `role/` uses Chrome's accessibility tree
+ * on CDP and the DOM kit's role and accessible-name rules on BiDi.
  */
 export function registerSemanticQueryHandlers(puppeteer: typeof PuppeteerInstance): void {
 	const Puppeteer = puppeteer.constructor as typeof PuppeteerClass;
@@ -915,10 +952,10 @@ export function registerSemanticQueryHandlers(puppeteer: typeof PuppeteerInstanc
 	const registry = Reflect.get(Puppeteer, "customQueryHandlers") as QueryHandlerRegistry;
 	Object.assign(registry.get("role")!, {
 		async *queryAll(root: ElementHandle, selector: string) {
-			yield* await queryRoleInAXTree(root, parseRoleSelector(selector), Number.POSITIVE_INFINITY);
+			yield* await queryRole(root, selector, Number.POSITIVE_INFINITY);
 		},
 		async queryOne(root: ElementHandle, selector: string) {
-			return (await queryRoleInAXTree(root, parseRoleSelector(selector), 1))[0] ?? null;
+			return (await queryRole(root, selector, 1))[0] ?? null;
 		},
 		waitFor: waitForRole,
 	});

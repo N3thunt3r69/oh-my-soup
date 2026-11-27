@@ -571,11 +571,11 @@ const intersectsViewport = el => {
 	const rect = el.getBoundingClientRect();
 	return rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
 };
-const observe = opts => {
+const observe = (opts, rootElement) => {
 	const includeAll = !!opts.includeAll;
 	const viewportOnly = !!opts.viewportOnly;
 	const compact = !!opts.compact;
-	let root = document.body || document.documentElement;
+	let root = rootElement || document.body || document.documentElement;
 	if (opts.root) {
 		root = first(opts.root);
 		if (!root) throw new Error("tab.observe: selector " + JSON.stringify(opts.root) + " matched no element");
@@ -739,6 +739,8 @@ const findFramePath = (win, target, prefix) => {
 // ---- kit -----------------------------------------------------------------------------------
 
 const kit = {
+	// In-process page-world access for a BiDi handle; not part of the Tern JSON driver.
+	observedElement: id => first({ engine: "id", id }),
 	count: sel => resolveAll(sel).length,
 	read: (sel, prop, arg) => {
 		const el = first(sel);

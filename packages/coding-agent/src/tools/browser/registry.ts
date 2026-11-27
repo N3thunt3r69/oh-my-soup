@@ -12,6 +12,7 @@ import {
 	closeLaunchedBrowser,
 	connectPuppeteer,
 	DEFAULT_VIEWPORT,
+	launchCamoufoxBrowser,
 	launchHeadlessBrowser,
 	loadPuppeteer,
 	removeUserDataDir,
@@ -27,7 +28,10 @@ import { TernSocketClient } from "./tern/wire";
 import { WebKitHost } from "./webkit/host";
 import type { WebKitKind } from "./webkit/kind";
 
+type CamoufoxKind = { kind: "camoufox"; headless: boolean; insecure?: boolean };
+
 export type PuppeteerBrowserKind =
+	| CamoufoxKind
 	| {
 			kind: "headless";
 			headless: boolean;
@@ -48,8 +52,15 @@ interface BrowserHandleCommon {
 	refCount: number;
 }
 
+/** Unlike a CDP browser, a Camoufox launch cannot be shared: only a new named tab consumes this request. */
+interface CamoufoxLaunchRequest extends BrowserHandleCommon {
+	kind: CamoufoxKind;
+	launchPerTab: true;
+}
+
 export interface PuppeteerBrowserHandle extends BrowserHandleCommon {
 	kind: PuppeteerBrowserKind;
+	/** Live CDP connection, or the disconnected BiDi launcher retaining the tab's owned child process. */
 	browser: Browser;
 	/** Browser-level WebSocket endpoint tab workers attach through. */
 	wsEndpoint: string;
@@ -83,7 +94,12 @@ export interface WebKitBrowserHandle extends BrowserHandleCommon {
 	webkit: WebKitHost;
 }
 
-export type BrowserHandle = PuppeteerBrowserHandle | CmuxBrowserHandle | TernBrowserHandle | WebKitBrowserHandle;
+export type BrowserHandle =
+	| CamoufoxLaunchRequest
+	| PuppeteerBrowserHandle
+	| CmuxBrowserHandle
+	| TernBrowserHandle
+	| WebKitBrowserHandle;
 
 /**
  * Durable-ownership scope for a browser handle, or undefined when the handle is
@@ -112,6 +128,8 @@ const pendingOpens = new Map<string, { settled: Promise<void> }>();
 
 export function browserKey(kind: BrowserKind): string {
 	switch (kind.kind) {
+		case "camoufox":
+			return `camoufox:${kind.headless ? "1" : "0"}:${kind.insecure ? "tls" : ""}`;
 		case "headless":
 			return `headless:${kind.headless ? "1" : "0"}:${kind.insecure ? "tls" : ""}`;
 		case "spawned":
@@ -143,7 +161,7 @@ export async function acquireBrowser(kind: BrowserKind, opts: AcquireBrowserOpti
 	for (;;) {
 		const existing = browsers.get(key);
 		if (existing) {
-			if ("client" in existing) return existing;
+			if ("client" in existing || "launchPerTab" in existing) return existing;
 			if (
 				"tern" in existing
 					? existing.tern.connected
@@ -228,7 +246,57 @@ export function normalizeConnectedCdpUrl(rawCdpUrl: string): string {
 	return cdpUrl;
 }
 
+/** Keep the OS process in the supervisor even if the worker dies before it reports ready. */
+export async function launchCamoufoxTab(kind: CamoufoxKind, signal?: AbortSignal): Promise<PuppeteerBrowserHandle> {
+	// Puppeteer observes its launch signal for the browser's entire lifetime. Only forward the
+	// open's deadline until this handoff completes, never after the tab has been published.
+	const startup = new AbortController();
+	const onAbort = () => startup.abort(signal?.reason);
+	signal?.addEventListener("abort", onAbort, { once: true });
+	let browser: Browser | undefined;
+	try {
+		signal?.throwIfAborted();
+		const puppeteer = await loadPuppeteer();
+		browser = await launchCamoufoxBrowser(puppeteer, {
+			headless: kind.headless,
+			insecure: kind.insecure,
+			signal: startup.signal,
+		});
+		const pid = browser.process()?.pid;
+		if (pid === undefined) throw new ToolError("Camoufox launched without an owned child process");
+		const wsEndpoint = browser.wsEndpoint();
+		// Firefox allows one BiDi session. End the launcher's session (not the process) so
+		// the tab worker can take its own session on /session and adopt the initial page.
+		await browser.disconnect();
+		signal?.throwIfAborted();
+		return {
+			key: `${browserKey(kind)}:${pid}`,
+			kind,
+			browser,
+			wsEndpoint,
+			pid,
+			refCount: 0,
+			stealth: { browserSession: null, override: null },
+		};
+	} catch (error) {
+		startup.abort();
+		if (browser) await stopCamoufoxProcess(browser);
+		throw error;
+	} finally {
+		signal?.removeEventListener("abort", onAbort);
+	}
+}
+
+async function stopCamoufoxProcess(browser: Browser): Promise<void> {
+	const child = browser.process();
+	if (child?.pid !== undefined && child.exitCode === null && child.signalCode === null)
+		await gracefulKillTreeOnce(child.pid);
+}
+
 async function openBrowserHandle(kind: BrowserKind, opts: AcquireBrowserOptions): Promise<BrowserHandle> {
+	if (kind.kind === "camoufox") {
+		return { key: browserKey(kind), kind, refCount: 0, launchPerTab: true };
+	}
 	if (kind.kind === "cmux") {
 		const client = new CmuxSocketClient({ socketPath: kind.socketPath, password: kind.password });
 		await client.connect();
@@ -435,6 +503,8 @@ export async function releaseBrowser(handle: BrowserHandle, opts: ReleaseBrowser
 }
 
 async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserOptions): Promise<void> {
+	// A launch request is only a choice of engine. The tab owns the materialized process.
+	if ("launchPerTab" in handle) return;
 	if ("client" in handle) {
 		handle.client.close();
 		return;
@@ -446,6 +516,12 @@ async function disposeBrowserHandle(handle: BrowserHandle, opts: ReleaseBrowserO
 	if ("webkit" in handle) {
 		// The host is oms's own process whoever asked: it stops with its last tab, `kill` or not.
 		await handle.webkit.close();
+		return;
+	}
+	if (handle.kind.kind === "camoufox") {
+		// The worker normally closes its BiDi browser. Its supervisor retains the real child
+		// across disconnect, so init failure, timeout and forced worker termination are safe too.
+		await stopCamoufoxProcess(handle.browser);
 		return;
 	}
 	if (handle.kind.kind === "headless") {

@@ -46,8 +46,6 @@ function createBrowserHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -123,7 +121,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser WebMCP helpers", () => {
   document.title = "registered";
 })();
 </script>`);
-			await invoke({ action: "open", name: "webmcp", url: `http://localhost:${server.port}/` });
+			await invoke({ action: "open", app: "chromium", name: "webmcp", url: `http://localhost:${server.port}/` });
 			expect(valueFrom<string>(await invoke(call("webmcp", "evaluate", ["document.title"])))).toBe("registered");
 
 			const summary = valueFrom<WebMcpListResult>(await invoke(call("webmcp", "webmcpList")));
@@ -195,7 +193,12 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser WebMCP helpers", () => {
   ownModelContext: Object.getOwnPropertyNames(navigator).concat(Object.getOwnPropertyNames(document)).includes("modelContext"),
   modelContext: "modelContext" in navigator || "modelContext" in document,
 })`;
-			await invoke({ action: "open", name: "webmcp-untouched", url: `http://localhost:${server.port}/` });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: "webmcp-untouched",
+				url: `http://localhost:${server.port}/`,
+			});
 			const secure = { ompGlobals: [], nativeRegisterTool: true, ownModelContext: false, modelContext: true };
 			expect(JSON.parse(valueFrom<string>(await invoke(call("webmcp-untouched", "evaluate", [pageView]))))).toEqual(
 				secure,
@@ -222,7 +225,12 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser WebMCP helpers", () => {
 		"says why a page gets no WebMCP instead of listing no tools",
 		async () => {
 			const invoke = createBrowserHost();
-			await invoke({ action: "open", name: "webmcp-none", url: "data:text/html,<title>insecure</title>" });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: "webmcp-none",
+				url: "data:text/html,<title>insecure</title>",
+			});
 			const listed = valueFrom<WebMcpListResult>(await invoke(call("webmcp-none", "webmcpList")));
 			expect(listed).toMatchObject({ status: "unavailable", tools: [], untrusted: true });
 			expect(listed.reason).toContain("secure context");
@@ -259,7 +267,12 @@ document.modelContext.registerTool({
 			using parent = servePage(
 				`<title>parent</title><iframe allow="tools" src="http://127.0.0.1:${child.port}/" onload="document.title = 'loaded'"></iframe>`,
 			);
-			await invoke({ action: "open", name: "webmcp-oopif", url: `http://localhost:${parent.port}/` });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: "webmcp-oopif",
+				url: `http://localhost:${parent.port}/`,
+			});
 			expect(valueFrom<string>(await invoke(call("webmcp-oopif", "evaluate", ["document.title"])))).toBe("loaded");
 			const listed = valueFrom<WebMcpListResult>(await invoke(call("webmcp-oopif", "webmcpList")));
 			expect(listed.tools).toEqual([
@@ -311,7 +324,13 @@ context.registerTool({
 					),
 			});
 
-			await invoke({ action: "open", name: "webmcp-iframe", url: `http://localhost:${parent.port}/`, timeout: 10 });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: "webmcp-iframe",
+				url: `http://localhost:${parent.port}/`,
+				timeout: 10,
+			});
 			expect(valueFrom<string>(await invoke(call("webmcp-iframe", "evaluate", ["document.title"])))).toBe(
 				"iframe loaded",
 			);
@@ -442,7 +461,12 @@ document.modelContext.registerTool({ name: "child_tool", description: "Answers f
 			using parent = servePage(
 				`<title>parent</title><iframe allow="tools" src="http://localhost:${child.port}/" onload="document.title = 'loaded'"></iframe>`,
 			);
-			await invoke({ action: "open", name: "webmcp-child", url: `http://localhost:${parent.port}/` });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: "webmcp-child",
+				url: `http://localhost:${parent.port}/`,
+			});
 			expect(valueFrom<string>(await invoke(call("webmcp-child", "evaluate", ["document.title"])))).toBe("loaded");
 			const listed = valueFrom<WebMcpListResult>(await invoke(call("webmcp-child", "webmcpList")));
 			expect(listed.tools).toEqual([

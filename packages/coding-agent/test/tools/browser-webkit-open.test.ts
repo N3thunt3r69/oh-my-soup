@@ -1,6 +1,6 @@
 /**
  * `browser.open` on oms's WebKit host, end to end through the prelude host
- * against a fake `ABHost` process: no real engine and no real Chromium.
+ * against a fake `ABHost` process: no installed browser needed.
  */
 import { afterEach, beforeEach, describe, expect, it, spyOn, vi } from "bun:test";
 import { Settings } from "@oh-my-soup/pi-coding-agent/config/settings";
@@ -58,7 +58,12 @@ function makeSession(sessionId: string): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
 		getEvalKernelOwnerId: () => sessionId,
-		settings: Settings.isolated({ "browser.enabled": true, "browser.relay": false, "tools.maxTimeout": 0 }),
+		settings: Settings.isolated({
+			"browser.enabled": true,
+			"browser.relay": false,
+			"browser.webkit": true,
+			"tools.maxTimeout": 0,
+		}),
 	};
 }
 
@@ -71,35 +76,33 @@ async function open(session: ToolSession, name: string, extra: Record<string, un
 	return result.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 }
 
-/** A Chromium that opens without launching anything: its handle and its tab are stand-ins. Returns the spy on its executable preflight. */
-function stubChromium() {
-	const chromium = {
-		key: "headless:1::",
-		kind: { kind: "headless", headless: true },
+/** Stand in for the managed fallback without starting an unrelated browser. */
+function stubCamoufox() {
+	const camoufox = {
+		key: "camoufox:stub",
+		kind: { kind: "camoufox", headless: true },
 		refCount: 0,
-		browser: { connected: false },
-		wsEndpoint: "ws://127.0.0.1/devtools/browser/stub",
+		browser: { process: () => null },
 		stealth: { browserSession: null, override: null },
 	} as unknown as registry.BrowserHandle;
 	const acquireBrowser = registry.acquireBrowser;
 	const acquireTab = supervisor.acquireTab;
-	const preflight = spyOn(launch, "ensureChromiumExecutable").mockResolvedValue("/stub/chromium");
+	spyOn(launch, "ensureCamoufoxEngine").mockResolvedValue("/stub/camoufox");
 	spyOn(registry, "acquireBrowser").mockImplementation(async (kind, opts) =>
-		kind.kind === "headless" ? chromium : await acquireBrowser(kind, opts),
+		kind.kind === "camoufox" ? camoufox : await acquireBrowser(kind, opts),
 	);
 	spyOn(supervisor, "acquireTab").mockImplementation(async (name, browser, opts) => {
-		if (browser !== chromium) return await acquireTab(name, browser, opts);
+		if (browser !== camoufox) return await acquireTab(name, browser, opts);
 		const tab = {
 			name,
 			browser,
 			backend: "worker",
-			kindTag: "headless",
+			kindTag: "camoufox",
 			state: "alive",
 			info: { url: "about:blank", title: "", viewport: { width: 1280, height: 800 }, targetId: "stub" },
 		} as unknown as supervisor.TabSession;
 		return { tab, created: true };
 	});
-	return preflight;
 }
 
 describe("browser.open on oms's WebKit host", () => {
@@ -139,17 +142,16 @@ describe("browser.open on oms's WebKit host", () => {
 	it.each([
 		["the host cannot start", "exit-on-hello", "exited with code 3"],
 		["the host cannot open its first tab", "fail-open", "no display to create a view on"],
-	] as const)("falls back to Chromium, naming the reason, when %s", async (_case, mode, reason) => {
+	] as const)("falls back to Camoufox, naming the reason, when %s", async (_case, mode, reason) => {
 		const host = await useFakeHost(mode);
-		const preflight = stubChromium();
+		stubCamoufox();
 		const text = await open(makeSession("session-fallback"), "wk-fallback");
-		expect(text).toStartWith('Opened tab "wk-fallback" on headless browser (hidden)');
-		expect(text).toContain("opened Chromium instead");
+		expect(text).toStartWith('Opened tab "wk-fallback" on Camoufox (headless)');
+		expect(text).toContain("opened Camoufox instead");
 		expect(text).toContain(reason);
 		// The driver is shared with Tern; nothing a WebKit tab reports may call the backend Tern.
 		expect(text).not.toContain("Tern");
-		expect(preflight).toHaveBeenCalledTimes(1);
-		// The unusable host is not left running behind the Chromium tab.
+		// The unusable host is not left running behind the fallback tab.
 		expect(isProcessAlive(await host.pid())).toBe(false);
 	});
 
@@ -171,15 +173,14 @@ describe("browser.open on oms's WebKit host", () => {
 		}
 	});
 
-	it("fails an open that requires WebKit instead of opening Chromium, naming WebKit as the backend", async () => {
+	it("fails an open that requires WebKit instead of falling back, naming WebKit as the backend", async () => {
 		await useFakeHost("fail-open");
-		const preflight = stubChromium();
+		stubCamoufox();
 		const failure = await open(makeSession("session-required"), "wk-required", { app: "webkit" }).catch(
 			(error: unknown) => error,
 		);
 		expect(String(failure)).toContain("WebKit browser open failed (failed): no display to create a view on");
 		expect(String(failure)).not.toContain("Tern");
-		expect(preflight).not.toHaveBeenCalled();
 		expect(supervisor.getTab("wk-required")).toBeUndefined();
 	});
 
@@ -212,26 +213,25 @@ describe("browser.open on oms's WebKit host", () => {
 		expect(text).toContain("opened oms's WebKit browser instead");
 	});
 
-	it("goes on to Chromium when neither Tern nor the WebKit host can open the tab", async () => {
+	it("goes on to Camoufox when neither Tern nor the WebKit host can open the tab", async () => {
 		const host = await useFakeHost("exit-on-hello");
-		stubChromium();
+		stubCamoufox();
 		process.env.TERN_PANE_SOCKET = `${host.dir}/no-tern.sock`;
 		process.env.TERN_PANE = "3";
 		const text = await open(makeSession("session-chain"), "wk-chain");
-		expect(text).toStartWith('Opened tab "wk-chain" on headless browser (hidden)');
+		expect(text).toStartWith('Opened tab "wk-chain" on Camoufox (headless)');
 		// Both notes say where the tab ended up, not where the first fallback meant to go.
-		expect(text).toMatch(/Tern cannot show a browser here \(.*\); opened Chromium instead/);
-		expect(text).toMatch(/oms's WebKit browser could not start \(.*exited with code 3.*\); opened Chromium instead/);
+		expect(text).toMatch(/Tern cannot show a browser here \(.*\); opened Camoufox instead/);
+		expect(text).toMatch(/oms's WebKit browser could not start \(.*exited with code 3.*\); opened Camoufox instead/);
 	});
 
 	it("reports a failed navigation as the page's failure instead of switching browsers", async () => {
 		await useFakeHost("fail-navigation");
-		const preflight = stubChromium();
+		stubCamoufox();
 		const failure = await open(makeSession("session-nav"), "wk-nav", { url: "https://nowhere.invalid/" }).catch(
 			(error: unknown) => error,
 		);
 		expect(String(failure)).toContain("host not found");
-		expect(preflight).not.toHaveBeenCalled();
 		expect(supervisor.getTab("wk-nav")).toBeUndefined();
 	});
 });

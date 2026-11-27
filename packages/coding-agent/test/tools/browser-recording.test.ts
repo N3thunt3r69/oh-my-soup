@@ -20,8 +20,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -120,6 +118,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE || !FFMPEG_AVAILABLE)("browser video recordi
 	it("records cursor-aware WebM and MP4 video, emits a changed-frame contact sheet, and names inactive-stop errors", async () => {
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name: "recording",
 			url: `data:text/html,${encodeURIComponent(html)}`,
 			viewport: { width: 480, height: 320 },

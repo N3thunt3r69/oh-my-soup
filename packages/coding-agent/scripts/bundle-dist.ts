@@ -3,6 +3,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { isEnoent } from "@oh-my-soup/pi-utils";
+import { camoufoxAssetsPlugin } from "./camoufox-assets-plugin";
 import { buildDocsIndexPayload } from "./generate-docs-index";
 import { createJsonParsePlugin } from "./json-parse-plugin";
 import { createLegacyPiVirtualModulePlugin } from "./legacy-pi-virtual-module";
@@ -13,6 +14,8 @@ const shebang = "#!/usr/bin/env bun\n";
 // Remove old inline-viewer sidecars left in an existing output directory.
 const obsoleteHtmlExportAssetPattern =
 	/^(?:template-[^.]+\.(?:css|html|js)|tool-views\.generated-[^.]+\.js|(?:marked|highlight)\.min-[^.]+\.js)$/;
+const camoufoxAssetPattern =
+	/^(?:territoryInfo-[^.]+\.xml|webgl_data-[^.]+\.db|(?:headers-order|browser-helper-file)-[^.]+\.json|(?:input|header|fingerprint)-network-definition-[^.]+\.zip)$/;
 
 // Native/platform dependencies and on-demand model runtimes stay outside the bundle.
 const ALWAYS_EXTERNAL = ["@oh-my-soup/pi-natives", "@huggingface/transformers", "fastembed", "onnxruntime-node"];
@@ -82,6 +85,7 @@ async function cleanBundleOutputs(outDir: string): Promise<void> {
 					entry.endsWith(".js.map") ||
 					/\.json-[^/]+\.zst$/.test(entry) ||
 					(entry.startsWith("CHANGELOG-") && entry.endsWith(".md")) ||
+					camoufoxAssetPattern.test(entry) ||
 					obsoleteHtmlExportAssetPattern.test(entry),
 			)
 			.map(entry => fs.rm(path.join(outDir, entry), { force: true })),
@@ -110,7 +114,12 @@ export async function bundleDist(outDir: string = defaultOutDir): Promise<void> 
 			entrypoints: [path.join(packageDir, "src/cli.ts")],
 			outdir: outDir,
 			target: "bun",
-			plugins: [createJsonParsePlugin(), await createLegacyPiVirtualModulePlugin(), inlineNativeNoticesPlugin],
+			plugins: [
+				createJsonParsePlugin(),
+				camoufoxAssetsPlugin,
+				await createLegacyPiVirtualModulePlugin(),
+				inlineNativeNoticesPlugin,
+			],
 			external: [...ALWAYS_EXTERNAL, ...RUNTIME_EXTERNAL],
 			define: {
 				"process.env.PI_BUNDLED": JSON.stringify("true"),

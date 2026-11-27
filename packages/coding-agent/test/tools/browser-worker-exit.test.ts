@@ -23,8 +23,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -36,7 +34,7 @@ const prelude = createBrowserPrelude(session);
 const context = { session, toolCallId: "browser-worker-exit-test" };
 
 async function open(name: string, body: string): Promise<void> {
-	await prelude.invoke({ action: "open", name, url: `data:text/html,<body>${body}</body>` }, context);
+	await prelude.invoke({ action: "open", app: "chromium", name, url: `data:text/html,<body>${body}</body>` }, context);
 	expect(getTab(name)?.backend).toBe("worker");
 }
 
@@ -275,7 +273,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		const { release } = await crashAndHoldRecovery(name);
 		const waiting = reattachAwaited(before);
 		let settled = false;
-		const reopened = prelude.invoke({ action: "open", name }, context).finally(() => {
+		const reopened = prelude.invoke({ action: "open", app: "chromium", name }, context).finally(() => {
 			settled = true;
 		});
 		await Promise.race([waiting, reopened]);
@@ -295,7 +293,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		if (before?.backend !== "worker") throw new Error("expected a worker tab");
 		const { release } = await crashAndHoldRecovery(name);
 		const waiting = reattachAwaited(before);
-		const reopened = prelude.invoke({ action: "open", name }, context);
+		const reopened = prelude.invoke({ action: "open", app: "chromium", name }, context);
 		await waiting;
 		await releaseTab(name);
 		release();
@@ -363,7 +361,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		const name = "worker-exit-idle-open";
 		await open(name, "idle");
 		await crashWhileIdle(name);
-		const result = await prelude.invoke({ action: "open", name }, context);
+		const result = await prelude.invoke({ action: "open", app: "chromium", name }, context);
 		expect(textOf(result.content)).toContain("since the last call; oms reattached the tab");
 	}, 30_000);
 
@@ -407,7 +405,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser tab worker exit", () => {
 		// The open reads the reattach once the resume brought it about; one returning early never waits on it.
 		const waiting = reattachAwaited(tab);
 		let settled = false;
-		const reopened = prelude.invoke({ action: "open", name }, context).finally(() => {
+		const reopened = prelude.invoke({ action: "open", app: "chromium", name }, context).finally(() => {
 			settled = true;
 		});
 		await Promise.race([waiting, reopened]);

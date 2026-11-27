@@ -2,7 +2,7 @@ import { inflateSync } from "node:zlib";
 
 import { logger, untilAborted } from "@oh-my-soup/pi-utils";
 import { ToolError } from "@oh-my-soup/pi-tui/tools/tool-errors";
-import type { CDPSession, ElementHandle, ElementScreenshotOptions, Page } from "puppeteer-core";
+import type { CDPSession, ElementHandle, ElementScreenshotOptions, Page, ProtocolType } from "puppeteer-core";
 import type { ScreenshotArea } from "../../utils/image-resize";
 import { encodeRawPng } from "../../utils/png-encode";
 import { untilAbortedOrReleased } from "./op-timeouts";
@@ -171,7 +171,9 @@ export async function whileDrawing<T>(
 	page: Page,
 	signal: AbortSignal | undefined,
 	capture: () => Promise<T>,
+	protocol: ProtocolType = "cdp",
 ): Promise<T> {
+	if (protocol === "webDriverBiDi") return await capture();
 	let session: CDPSession | undefined;
 	try {
 		try {

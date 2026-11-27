@@ -43,8 +43,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -75,7 +73,7 @@ afterAll(async () => {
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser network helpers", () => {
 	test("persists cooperative routes across runs and removes them with unroute", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "routes", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "routes", url: `${baseUrl}/` });
 		await invoke({
 			action: "call",
 			name: "routes",
@@ -120,7 +118,7 @@ return { body, seen };`,
 
 	test("limits abort routes by resource type", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "resource-route", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "resource-route", url: `${baseUrl}/` });
 		await invoke({
 			action: "call",
 			name: "resource-route",
@@ -147,7 +145,7 @@ return { body, seen };`,
 
 	test("filters request logs, loads response bodies, and writes matching HAR entries", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "log", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "log", url: `${baseUrl}/` });
 		await invoke({ action: "call", name: "log", chain: [{ method: "clearRequests", args: [] }] });
 		await invoke({
 			action: "run",
@@ -201,6 +199,7 @@ return { body, seen };`,
 		const invoke = createHost();
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name: "allowlist",
 			url: `${baseUrl}/`,
 			allowed_domains: ["127.0.0.1"],
@@ -238,7 +237,7 @@ return { body, seen };`,
 
 	test("keeps a run's result when interception was never touched and cannot be reset", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "untouched-interception", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "untouched-interception", url: `${baseUrl}/` });
 		const result = valueOf(
 			await invoke({
 				action: "run",
@@ -252,7 +251,7 @@ return "done";`,
 
 	test("keeps a completed run's result when its interception cannot be reset", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "stuck-interception", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "stuck-interception", url: `${baseUrl}/` });
 		const completed = await invoke({
 			action: "run",
 			name: "stuck-interception",

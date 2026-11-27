@@ -63,6 +63,7 @@ async function drainAllTabs(): Promise<void> {
 }
 
 let prevSocketPath: string | undefined;
+let prevCmuxEnabled: string | undefined;
 let prevTerminalOwner: string | undefined;
 
 beforeEach(() => {
@@ -70,6 +71,9 @@ beforeEach(() => {
 	// Unique per test so the module-global browsers map (keyed by socket path)
 	// never carries a handle across tests.
 	process.env.CMUX_SOCKET_PATH = `/tmp/oms-open-lease-${process.pid}-${Math.random().toString(36).slice(2)}.sock`;
+	// The fake socket must remain selected even when the calling shell disables cmux.
+	prevCmuxEnabled = process.env.PI_BROWSER_CMUX;
+	process.env.PI_BROWSER_CMUX = "1";
 	// Run from an interactive oms's bash tool, the tests inherit its claim on the terminal, which skips cmux.
 	prevTerminalOwner = process.env.PI_TERMINAL_OWNER_PID;
 	delete process.env.PI_TERMINAL_OWNER_PID;
@@ -81,6 +85,8 @@ afterEach(async () => {
 	vi.restoreAllMocks();
 	if (prevSocketPath === undefined) delete process.env.CMUX_SOCKET_PATH;
 	else process.env.CMUX_SOCKET_PATH = prevSocketPath;
+	if (prevCmuxEnabled === undefined) delete process.env.PI_BROWSER_CMUX;
+	else process.env.PI_BROWSER_CMUX = prevCmuxEnabled;
 	if (prevTerminalOwner !== undefined) process.env.PI_TERMINAL_OWNER_PID = prevTerminalOwner;
 });
 

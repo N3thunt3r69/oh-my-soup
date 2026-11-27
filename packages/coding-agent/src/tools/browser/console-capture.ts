@@ -295,6 +295,8 @@ export class PageConsoleCapture {
 		page.on("console", this.#consoleHandler);
 		page.on("pageerror", this.#pageErrorHandler);
 		page.on("requestfailed", this.#requestFailedHandler);
+		// Firefox delivers these through BiDi log and network events; it has no CDP Runtime session.
+		if (page.browser().protocol === "webDriverBiDi") return;
 
 		let session: CDPSession | undefined;
 		try {

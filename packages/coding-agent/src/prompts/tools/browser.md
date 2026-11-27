@@ -82,26 +82,29 @@ Browser choice:
   2. `browser.cdpUrl`
   3. Tern inside a Tern pane
   4. cmux
-  5. oms's own browser: headless WebKit when installed, downloaded first when no browser is (off with the `browser.webkit` setting or `PI_BROWSER_WEBKIT=0`),
-     else managed Chromium (installs on first use)
+  5. Camoufox; opted-in WebKit (`browser.webkit` or `PI_BROWSER_WEBKIT=1`) takes precedence when available
 - The open result names the browser and any fallback it took.
 - `app` is one string:
-  - `"relay"` (the user's Chrome), `"tern"`, `"webkit"`, `"chromium"` (managed)
-  - `"own"` (oms's own browser: WebKit when installed, else Chromium; skips the relay, `browser.cdpUrl`, Tern and cmux)
+  - `"relay"` (the user's Chrome), `"tern"`, `"webkit"`, `"camoufox"`, `"chromium"` (managed)
+  - `"own"` (Camoufox or opted-in WebKit; skips the relay, `browser.cdpUrl`, Tern and cmux)
   - `"auto"` (the choice above without the relay)
   - a CDP endpoint URL (`http://127.0.0.1:9222`) to attach to
   - or an executable path to launch (Chromium-family browsers use an oms-owned profile unless `argv` supplies `--user-data-dir`)
 - `headed`: visible or hidden tab per open.
   - A WebKit tab gets its own window where the engine ships a viewer (macOS), and an open of a live WebKit tab shows or hides it at once.
-  - Elsewhere a visible browser is Chromium.
+  - Elsewhere a visible managed tab uses Camoufox by default.
 - `file:` pages can always read other local files. `insecure` applies per tab.
+
+Camoufox (default managed browser):
+
+- Each name opens an independent Firefox browser, not an existing `target`; closing the tab closes that browser.
+- Use `app: "chromium"` for managed downloads, WebMCP, tracing, profiling, or recording.
 
 WebKit (open result: `oms's headless WebKit browser`, or `oms's WebKit browser (in a window)` when shown):
 
 - Off screen unless shown (there the user can click and type too); the page always sees a visible, focused window and no automation flag.
-- `target` names nothing there. Engine cannot start → Chromium.
-- `app: "chromium"`: managed Chromium for this open.
-- `app: "webkit"`: require WebKit, downloading a missing engine; fails when that download fails and, with `headed: true`, where it ships no viewer.
+- `target` names nothing there. An opted-in host that cannot start falls back to Camoufox.
+- `app: "webkit"`: require WebKit, downloading a missing engine; fails when the download fails or it cannot show a requested window.
 - Has WebGL, WebGPU, silent video and audio playback (no sound leaves the machine), Web Audio, WebRTC; camera and microphone requests are denied.
 - A page misbehaves (DRM-protected video, speech synthesis)? Reopen it with `app: "chromium"`.
 - The page cannot tell it is driven:
@@ -145,7 +148,7 @@ Tern:
   - Closing releases it without closing it.
 - `app: "own"` skips Tern, the user's Chrome, `browser.cdpUrl` and cmux (e.g. parallel scraping by subagents, where PiPs would pile up over one pane).
 - `app: "auto"` skips only the relay.
-- `app: "tern"` requires Tern; `headed` never chooses between Tern and Chromium.
+- `app: "tern"` requires Tern; `headed` does not opt out of Tern.
 - No Tern window can host a PiP → oms's own browser.
 
 Tern and WebKit tab limits:
@@ -171,7 +174,7 @@ Lifetime:
 - Closing releases the managed tab and closes tabs oms opened in the relay, never borrowed relay tabs, CDP-attached pages, or adopted Tern blocks.
 - `browser.close({ all: true })` releases the tabs you opened, not other agents'.
 - `kill: true` terminates only applications spawned by this process, never reused browser processes.
-- Idle tabs auto-freeze at turn settle, unfreeze on next use, and close past the idle-close timeout.
+- Managed Chromium tabs freeze at turn settle and unfreeze on next use; idle managed tabs close past the idle-close timeout.
   - `persist: true` on `open` keeps one live across turns (e.g. multi-step login).
 - Relay tabs are never frozen or idle-closed.
   - Those oms opened close when the session ends, unless `persist: true`,

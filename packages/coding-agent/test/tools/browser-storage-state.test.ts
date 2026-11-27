@@ -19,8 +19,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -131,7 +129,7 @@ describe("tab.setCookies() arguments", () => {
 
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser cookie and storage state helpers", () => {
 	it("imports cookies, round-trips storage, and restores a saved state in a fresh tab", async () => {
-		await invoke({ action: "open", name: "state-source", url: pageUrl });
+		await invoke({ action: "open", app: "chromium", name: "state-source", url: pageUrl });
 		try {
 			const responseCookies = (await call("state-source", "cookies")) as Array<Record<string, unknown>>;
 			expect(responseCookies).toEqual(
@@ -171,7 +169,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser cookie and storage state helpers",
 			await invoke({ action: "close", name: "state-source" });
 		}
 
-		await invoke({ action: "open", name: "state-target", url: pageUrl });
+		await invoke({ action: "open", app: "chromium", name: "state-target", url: pageUrl });
 		try {
 			await call("state-target", "clearCookies");
 			await call("state-target", "clearStorage", ["local"]);
@@ -193,7 +191,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser cookie and storage state helpers",
 	}, 30_000);
 
 	it("does not echo cookie values from malformed imports", async () => {
-		await invoke({ action: "open", name: "bad-cookie", url: pageUrl });
+		await invoke({ action: "open", app: "chromium", name: "bad-cookie", url: pageUrl });
 		const secret = "cookie-secret-must-not-leak";
 		try {
 			let message = "";

@@ -424,8 +424,12 @@ export async function captureFrameScreenshot(
 		).catch(() => undefined);
 		captureScale = (await readPageViewport(frame.page(), signal)).deviceScaleFactor ?? 1;
 		const screenshotOptions: ElementScreenshotOptions = { type: "png", scrollIntoView: false };
-		buffer = (await whileDrawing(frame.page(), signal, () =>
-			untilAborted(signal, () => handle.screenshot(screenshotOptions)),
+		const page = frame.page();
+		buffer = (await whileDrawing(
+			page,
+			signal,
+			() => untilAborted(signal, () => handle.screenshot(screenshotOptions)),
+			page.browser().protocol,
 		)) as Buffer;
 	} finally {
 		await handle.dispose().catch(() => undefined);

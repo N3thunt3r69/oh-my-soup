@@ -162,8 +162,6 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -502,7 +500,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile into a browser oms laun
 				? result.details.value
 				: undefined;
 		const before = await stagingFolders();
-		await prelude.invoke({ action: "open", name, url }, context);
+		await prelude.invoke({ action: "open", app: "chromium", name, url }, context);
 		try {
 			const file = path.join(tempDir, "recycled.txt");
 			await Bun.write(file, "outlives its worker");

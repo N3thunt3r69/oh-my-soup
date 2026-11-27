@@ -17,8 +17,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -56,6 +54,7 @@ button { margin: 80px; width: 180px; height: 60px; }
 </body></html>`;
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name,
 			url: `data:text/html,${encodeURIComponent(html)}`,
 			viewport: { width: 800, height: 600 },
@@ -216,7 +215,7 @@ button { margin: 80px; width: 180px; height: 60px; }
 	test.each([1.25, 2, 0])(
 		"the screenshot note maps image coordinates to clickAt at device scale %p",
 		async scale => {
-			// Backend overrides would send this open to a relay or cmux surface instead of headless Chromium.
+			// Keep ambient backend overrides out of the scale fixture.
 			const savedEnv = { ...process.env };
 			for (const key of ["PI_BROWSER_RELAY", "PI_BROWSER_CMUX", "PI_BROWSER_TERN"]) delete process.env[key];
 			const invoke = createHost();
@@ -231,6 +230,7 @@ body { margin: 0; }
 			try {
 				await invoke({
 					action: "open",
+					app: "chromium",
 					name,
 					url: `data:text/html,${encodeURIComponent(html)}`,
 					viewport: { width: 1200, height: 700, scale },

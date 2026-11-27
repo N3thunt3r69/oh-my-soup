@@ -34,8 +34,6 @@ function browserHost(cwd: string = process.cwd(), settings: Record<string, unkno
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -408,6 +406,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 		const name = `init-${crypto.randomUUID()}`;
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name,
 			url: "data:text/html,<title>first</title>",
 			init_scripts: ["globalThis.__oms_init = (globalThis.__oms_init || 0) + 1"],
@@ -482,7 +481,13 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser open options", () => {
 		try {
 			const invoke = browserHost();
 			const name = `ua-${crypto.randomUUID()}`;
-			await invoke({ action: "open", name, url: server.url.href, user_agent: "oms-open-options/1.0" });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name,
+				url: server.url.href,
+				user_agent: "oms-open-options/1.0",
+			});
 			expect(
 				returnedValue(
 					await invoke({
@@ -585,19 +590,24 @@ await Promise.withResolvers().promise;`;
 			const invoke = browserHost();
 			const name = `one-line-${crypto.randomUUID()}`;
 
-			const first = await invoke({ action: "open", name, url: server.url.origin });
+			const first = await invoke({ action: "open", app: "chromium", name, url: server.url.origin });
 			const opened = first.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 			expect(opened).toMatch(new RegExp(`^Opened tab "${name}" on [^\\n]+, titled "Requested page"$`));
 			expect(opened).not.toContain(", at http");
 
 			const landed = new URL("/landed", server.url).href;
-			const second = await invoke({ action: "open", name, url: new URL("/moved", server.url).href });
+			const second = await invoke({
+				action: "open",
+				app: "chromium",
+				name,
+				url: new URL("/moved", server.url).href,
+			});
 			const reused = second.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 			expect(reused).toBe(reused.split("\n")[0]);
 			expect(reused).toStartWith(`Reused tab "${name}" on `);
 			expect(reused).toEndWith(`, at ${landed}, titled "Landed"`);
 
-			const adopted = await invoke({ action: "open", name });
+			const adopted = await invoke({ action: "open", app: "chromium", name });
 			const withoutUrl = adopted.content.map(part => (part.type === "text" ? part.text : "")).join("\n");
 			expect(withoutUrl).toEndWith(`, at ${landed}, titled "Landed"`);
 		} finally {
@@ -615,14 +625,14 @@ await Promise.withResolvers().promise;`;
 		const name = `refused-${crypto.randomUUID()}`;
 		const keptNote = `browser.tab(${JSON.stringify(name)})`;
 
-		const fresh = await rejectionOf(invoke({ action: "open", name, url }));
+		const fresh = await rejectionOf(invoke({ action: "open", app: "chromium", name, url }));
 		expect(fresh).toMatchObject({ message: expect.stringContaining("net::ERR_CONNECTION_REFUSED") });
 		expect(fresh).not.toMatchObject({ message: expect.stringContaining(keptNote) });
 		expect(getTab(name)).toBeUndefined();
 		expect(await tabNames()).not.toContain(name);
 
-		await invoke({ action: "open", name, url: "data:text/html,<title>kept</title>" });
-		expect(await rejectionOf(invoke({ action: "open", name, url }))).toMatchObject({
+		await invoke({ action: "open", app: "chromium", name, url: "data:text/html,<title>kept</title>" });
+		expect(await rejectionOf(invoke({ action: "open", app: "chromium", name, url }))).toMatchObject({
 			message: expect.stringContaining(keptNote),
 		});
 		expect(getTab(name)?.state).toBe("alive");
@@ -645,7 +655,9 @@ await Promise.withResolvers().promise;`;
 			const invoke = browserHost();
 			const name = `cancelled-${crypto.randomUUID()}`;
 			const controller = new AbortController();
-			const open = rejectionOf(invoke({ action: "open", name, url: server.url.href }, controller.signal));
+			const open = rejectionOf(
+				invoke({ action: "open", app: "chromium", name, url: server.url.href }, controller.signal),
+			);
 			await requested.promise;
 			const cancelled = getTab(name);
 			expect(cancelled?.state).toBe("alive");
@@ -655,7 +667,7 @@ await Promise.withResolvers().promise;`;
 			answer.resolve();
 			// Opens of one name run in order, so this one starts after the
 			// cancelled open finished unwinding, and finds no tab to reuse.
-			const reopened = await invoke({ action: "open", name });
+			const reopened = await invoke({ action: "open", app: "chromium", name });
 			expect(reopened.content).toEqual([
 				expect.objectContaining({ text: expect.stringMatching(/^Opened tab [^\n]+, at about:blank$/) }),
 			]);
@@ -712,14 +724,26 @@ await Promise.withResolvers().promise;`;
 				) as { path: string };
 			const firstTab = `download-${crypto.randomUUID()}`;
 			const secondTab = `download-${crypto.randomUUID()}`;
-			await invoke({ action: "open", name: firstTab, url: `${server.url.href}?tab=first`, downloads: first });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: firstTab,
+				url: `${server.url.href}?tab=first`,
+				downloads: first,
+			});
 
 			// `tab.title()` waits until the first tab's wait has pointed the browser's download folder at its own; the
 			// second tab then opens and points it at its own before the first tab's download starts.
 			const gate = JSON.stringify(`${server.url.href}gate`);
 			const firstDownload = download(firstTab, `await tab.title(); await fetch(${gate});`);
 			await gateReached.promise;
-			await invoke({ action: "open", name: secondTab, url: `${server.url.href}?tab=second`, downloads: second });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name: secondTab,
+				url: `${server.url.href}?tab=second`,
+				downloads: second,
+			});
 			gateOpened.resolve();
 			expect((await firstDownload).path).toBe(path.join(first, "fixture.bin"));
 			expect(await Bun.file(path.join(first, "fixture.bin")).text()).toBe("tab first, download 1\n");
@@ -761,7 +785,14 @@ await Promise.withResolvers().promise;`;
 		try {
 			const invoke = browserHost();
 			const name = `download-${crypto.randomUUID()}`;
-			await invoke({ action: "open", name, url: server.url.href, wait_until: "load", downloads: directory });
+			await invoke({
+				action: "open",
+				app: "chromium",
+				name,
+				url: server.url.href,
+				wait_until: "load",
+				downloads: directory,
+			});
 			const download = returnedValue(
 				await invoke({
 					action: "run",
@@ -803,7 +834,7 @@ await Promise.withResolvers().promise;`;
 		try {
 			const invoke = browserHost();
 			const name = `download-${crypto.randomUUID()}`;
-			await invoke({ action: "open", name, url: server.url.href, downloads: directory });
+			await invoke({ action: "open", app: "chromium", name, url: server.url.href, downloads: directory });
 			const download = returnedValue(
 				await invoke({
 					action: "run",
@@ -849,7 +880,7 @@ await Promise.withResolvers().promise;`;
 		try {
 			const invoke = browserHost();
 			const name = `download-${crypto.randomUUID()}`;
-			await invoke({ action: "open", name, url: server.url.href });
+			await invoke({ action: "open", app: "chromium", name, url: server.url.href });
 			const download = returnedValue(
 				await invoke({
 					action: "run",
@@ -874,7 +905,7 @@ await Promise.withResolvers().promise;`;
 		const invoke = browserHost();
 		const name = `download-busy-${crypto.randomUUID()}`;
 		const link = '<a id="export" href="data:text/plain,export payload" download="export.txt">export</a>';
-		await invoke({ action: "open", name, url: `data:text/html,${encodeURIComponent(link)}` });
+		await invoke({ action: "open", app: "chromium", name, url: `data:text/html,${encodeURIComponent(link)}` });
 		const tab = getTab(name);
 		if (!tab) throw new Error("Expected the opened tab");
 		// The wait holds the tab a few host awaits after its call starts.

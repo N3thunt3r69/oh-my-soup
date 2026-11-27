@@ -78,8 +78,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -164,7 +162,7 @@ test("hands any waitUntil other than load/domcontentloaded to Puppeteer unchange
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser navigation, frames, dialogs, and tab listing", () => {
 	test("drives history and SPA navigation without reloading", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "nav", url: `${baseUrl}/one` });
+		await invoke({ action: "open", app: "chromium", name: "nav", url: `${baseUrl}/one` });
 		await invoke({ action: "call", name: "nav", chain: [{ method: "goto", args: [`${baseUrl}/two`] }] });
 
 		await invoke({ action: "call", name: "nav", chain: [{ method: "back", args: [] }] });
@@ -222,7 +220,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser navigation, frames, dialogs, and t
 
 	test("navigates pages whose child frame never finishes loading", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "stuck", url: `${baseUrl}/one` });
+		await invoke({ action: "open", app: "chromium", name: "stuck", url: `${baseUrl}/one` });
 		const result = await invoke({
 			action: "run",
 			name: "stuck",
@@ -243,7 +241,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser navigation, frames, dialogs, and t
 
 	test("validates Playwright-style and array waitUntil values through Puppeteer", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "wait-values", url: `${baseUrl}/one` });
+		await invoke({ action: "open", app: "chromium", name: "wait-values", url: `${baseUrl}/one` });
 		const result = await invoke({
 			action: "run",
 			name: "wait-values",
@@ -266,7 +264,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser navigation, frames, dialogs, and t
 
 	test("auto-accepts alerts and explicitly settles confirm and prompt dialogs", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "dialogs", url: `${baseUrl}/dialogs` });
+		await invoke({ action: "open", app: "chromium", name: "dialogs", url: `${baseUrl}/dialogs` });
 		expect(
 			valueOf(
 				await invoke({
@@ -355,7 +353,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser navigation, frames, dialogs, and t
 
 	test("returns from a click that opens a confirm, and fails page calls at once until it is answered", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "confirm-click", url: `${baseUrl}/confirm-click` });
+		await invoke({ action: "open", app: "chromium", name: "confirm-click", url: `${baseUrl}/confirm-click` });
 		const outcome = valueOf(
 			await invoke({
 				action: "run",
@@ -381,7 +379,7 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 
 	test("scopes helpers to iframe documents in run and direct call paths", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "frames", url: `${baseUrl}/frames` });
+		await invoke({ action: "open", app: "chromium", name: "frames", url: `${baseUrl}/frames` });
 		const frameTree = valueOf(
 			await invoke({ action: "call", name: "frames", chain: [{ method: "frames", args: [] }] }),
 		) as Array<{ id: string; name: string; parentId: string | null; selector?: string }>;
@@ -435,7 +433,7 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 
 	test("observes controls inside iframes and acts on them by id", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "observe-frames", url: `${baseUrl}/observe-frames` });
+		await invoke({ action: "open", app: "chromium", name: "observe-frames", url: `${baseUrl}/observe-frames` });
 		// A selector reads only the iframes inside it.
 		expect((await observe(invoke, "observe-frames", { selector: "#checkout" })).names).toEqual([
 			"button:Main",
@@ -469,7 +467,12 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 
 	test("scoped observe reads an iframe inside a web component's shadow root under the selector", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "observe-shadow-frame", url: `${baseUrl}/observe-shadow-frame` });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "observe-shadow-frame",
+			url: `${baseUrl}/observe-shadow-frame`,
+		});
 		expect((await observe(invoke, "observe-shadow-frame", { selector: "#checkout" })).names).toEqual([
 			"button:Main",
 			"textbox:Card",
@@ -479,8 +482,8 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 
 	test("lists managed tabs with live metadata", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "listed-one", url: `${baseUrl}/one`, persist: true });
-		await invoke({ action: "open", name: "listed-two", url: `${baseUrl}/two` });
+		await invoke({ action: "open", app: "chromium", name: "listed-one", url: `${baseUrl}/one`, persist: true });
+		await invoke({ action: "open", app: "chromium", name: "listed-two", url: `${baseUrl}/two` });
 		const listed = valueOf(await invoke({ action: "tabs" })) as Array<{
 			name: string;
 			url: string;
@@ -511,7 +514,7 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 		});
 		try {
 			const invoke = createHost();
-			await invoke({ action: "open", name: "cancelled", url: `${baseUrl}/one` });
+			await invoke({ action: "open", app: "chromium", name: "cancelled", url: `${baseUrl}/one` });
 			const cancel = new AbortController();
 			const run = invoke(
 				{ action: "run", name: "cancelled", code: `await tab.goto("http://127.0.0.1:${slow.port}/slow");` },
@@ -544,7 +547,7 @@ return { blocked, fast: blockedMs < 2000, answered: await tab.evaluate(() => glo
 		});
 		try {
 			const invoke = createHost();
-			await invoke({ action: "open", name: "cancelled-listener", url: `${baseUrl}/one` });
+			await invoke({ action: "open", app: "chromium", name: "cancelled-listener", url: `${baseUrl}/one` });
 			const cancel = new AbortController();
 			const run = invoke(
 				{

@@ -8,7 +8,6 @@ import { resolveCmuxKind } from "./browser/cmux/rpc";
 import { describeRelayTargets, listRelayTargets, type RelayTarget, resolveSpawnArgs } from "./browser/attach";
 import {
 	acquireBrowser,
-	browserKey,
 	type BrowserKind,
 	type BrowserKindTag,
 	holdBrowser,
@@ -16,7 +15,7 @@ import {
 	type PuppeteerBrowserKind,
 	releaseBrowser,
 } from "./browser/registry";
-import { chromiumNeedsDownload, ensureChromiumExecutable } from "./browser/launch";
+import { ensureCamoufoxEngine, ensureChromiumExecutable } from "./browser/launch";
 import { sameAddress } from "./browser/navigation";
 import { resolveInitScriptSources } from "./browser/open-options";
 import { resolveRelayKind } from "./browser/relay/kind";
@@ -108,7 +107,7 @@ const DEFAULT_TAB_NAME = "main";
 const BROWSER_RUN_SCOPE: readonly string[] = ["tab", "page", "browser", "wait", "assert"];
 
 /** Browsers `app` names by keyword; any other `app` is a CDP endpoint URL or an executable path. */
-const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "chromium", "own", "auto"];
+const APP_KEYWORDS: readonly string[] = ["relay", "tern", "webkit", "camoufox", "chromium", "own", "auto"];
 
 /** A `scheme://` string names a CDP endpoint to attach to; Windows drive paths (`C:\`) do not match. */
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
@@ -123,7 +122,7 @@ const browserSchema = type({
 	"name?": type("string").describe("tab id (default 'main')"),
 	"url?": type("string").describe("url to open"),
 	"app?": type("string").describe(
-		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'chromium' (managed), 'own' (oms's own browser: WebKit if installed, else Chromium), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
+		"browser to drive: 'relay' (the user's Chrome), 'tern' (Tern picture-in-picture), 'webkit', 'camoufox', 'chromium', 'own' (managed Camoufox unless WebKit is enabled and available), 'auto' (default choice without the relay), a CDP endpoint URL to attach to, or an executable path to spawn",
 	),
 	"argv?": type("string[]").describe("extra cli args when app is an executable path"),
 	"target?": type("string").describe(
@@ -171,7 +170,7 @@ interface BrowserPreludeDetails {
 
 /**
  * The browser an open drives, by precedence: an explicit `app` (an executable
- * path or CDP URL, or a keyword: `relay`, `tern`, `webkit`, `chromium`, `own`),
+ * path or CDP URL, or a keyword: `relay`, `tern`, `webkit`, `camoufox`, `chromium`, `own`),
  * the relay, `browser.cdpUrl`, Tern (inside a Tern pane; `target` selects it
  * over the `browser.tern` setting to adopt a block; `headed` does not opt out),
  * a cmux surface, then oms's own browser ({@link ownBrowserKind}). `app: "auto"`
@@ -227,7 +226,9 @@ export function resolveBrowserKind(
 		}
 		return webkitKind;
 	}
-	if (app === "chromium") return chromiumKind(params, session);
+	if (app === "camoufox" || app === "chromium") {
+		return managedBrowserKind(app === "camoufox" ? "camoufox" : "headless", params, session);
+	}
 	if (app === "own") return ownBrowserKind(params, session, env);
 	// Relay before cdpUrl among settings: enabling the opt-out-by-default relay
 	// is a deliberate mode selection, while cdpUrl is a standing fallback
@@ -270,20 +271,15 @@ export function resolveBrowserKind(
 }
 
 /**
- * oms's own browser, where an open ends when nothing else takes it: its
- * WebKit host when that backend is on (`browser.webkit`,
- * `PI_BROWSER_WEBKIT`; `app: "chromium"` opts one open out) and its
- * executable is installed (`PI_BROWSER_WEBKIT_PATH`, `browser.webkitPath`,
- * else `~/.o2/lib/abkit/ABHost`), and managed Chromium otherwise and for a
- * visible window (`headed: true`, or `browser.headless` off) where the engine
- * ships no viewer to show one.
+ * oms's own browser defaults to Camoufox. Opted-in WebKit takes opens it can
+ * display; a visible open stays on Camoufox if the installed host has no viewer.
  */
 function ownBrowserKind(
 	params: BrowserParams,
 	session: ToolSession,
 	env: Record<string, string | undefined> = process.env,
 ): BrowserKind {
-	const chromium = chromiumKind(params, session);
+	const camoufox = managedBrowserKind("camoufox", params, session);
 	const webkit = resolveWebKitKind(
 		{
 			settingEnabled: cfgBrowserWebKit.get(session.settings),
@@ -291,22 +287,16 @@ function ownBrowserKind(
 		},
 		env,
 	);
-	// A window is the viewer's to show: an engine without one leaves visible tabs to Chromium.
-	if (!webkit || (!chromium.headless && !webkit.viewer)) return chromium;
-	return webkit;
+	return webkit && (camoufox.headless || webkit.viewer) ? webkit : camoufox;
 }
 
-/** The Chromium browser an open launches when no attach/app mode applies and oms's WebKit host does not take it. */
-function chromiumKind(
+function managedBrowserKind(
+	kind: "headless" | "camoufox",
 	params: BrowserParams,
 	session: ToolSession,
-): Extract<PuppeteerBrowserKind, { kind: "headless" }> {
+): Extract<PuppeteerBrowserKind, { kind: "headless" | "camoufox" }> {
 	const headless = params.headed === undefined ? cfgBrowserHeadless.get(session.settings) : !params.headed;
-	return {
-		kind: "headless",
-		headless,
-		insecure: params.insecure,
-	};
+	return { kind, headless, insecure: params.insecure };
 }
 
 /** Create the enabled-only browser host prelude for one tool session. */
@@ -396,8 +386,8 @@ function browserTextStart(method: string, previous: string | undefined): number 
 /**
  * Apply a change of the browser mode (`/browser headless|visible`). WebKit
  * tabs change now: each gains or loses its window, the page going on
- * untouched. A Chromium cannot change mode while it runs, so its headless
- * tabs are dropped and the next open launches it in the new mode.
+ * untouched. Camoufox and Chromium cannot change mode while running, so their
+ * managed tabs are dropped and the next open uses the new mode.
  */
 export async function applyBrowserModeChange(headless: boolean): Promise<void> {
 	try {
@@ -494,7 +484,7 @@ async function invokeBrowser(
  *   (`target`) never falls back: no other browser has that page.
  * - oms's WebKit host (not forced with `app: "webkit"`) that cannot start,
  *   cannot open its first tab, or could not be downloaded
- *   ({@link installWebKitForOpen}) goes to managed Chromium.
+ *   ({@link installWebKitForOpen}) goes to Camoufox.
  *
  * A tab that already fell back keeps its browser.
  */
@@ -515,20 +505,20 @@ async function openBrowser(
 	if (autoTern && existing && existing.kindTag !== "tern") {
 		kind = existing.browser.kind;
 	} else if (resolved.kind === "webkit" && autoWebKit && existing) {
-		// A tab that fell back to Chromium keeps it, as does one opened while the WebKit host was not installed.
-		const chromium = chromiumKind(params, session);
-		if (browserKey(existing.browser.kind) === browserKey(chromium)) kind = chromium;
+		// Keep a tab that already fell back or opened before WebKit was installed.
+		const camoufox = managedBrowserKind("camoufox", params, session);
+		if (sameBrowserKind(existing.browser.kind, camoufox)) kind = camoufox;
 	}
 	const startedAt = performance.now();
 	/** Why each browser tried before `kind` could not take the open. */
 	const failures: Array<{ backend: "tern" | "webkit"; reason: string }> =
 		webkitDownloadFailure === undefined ? [] : [{ backend: "webkit", reason: webkitDownloadFailure }];
 	for (;;) {
-		const opened = kind.kind === "webkit" ? "oms's WebKit browser" : "Chromium";
+		const opened = kind.kind === "webkit" ? "oms's WebKit browser" : "Camoufox";
 		const notes = failures.map(failure =>
 			failure.backend === "tern"
 				? `Tern cannot show a browser here (${failure.reason}); opened ${opened} instead. Pass app: "own" to skip Tern, or app: "tern" to require it.`
-				: `oms's WebKit browser could not start (${failure.reason}); opened Chromium instead. Pass app: "chromium" to skip it, or app: "webkit" to require it.`,
+				: `oms's WebKit browser could not start (${failure.reason}); opened Camoufox instead. Pass app: "camoufox" to skip it, or app: "webkit" to require it.`,
 		);
 		const remainingMs = Math.max(1, timeoutMs - (performance.now() - startedAt));
 		try {
@@ -541,7 +531,7 @@ async function openBrowser(
 				next = ownBrowserKind(params, session);
 			} else if (kind.kind === "webkit" && autoWebKit && error instanceof WebKitUnavailableError) {
 				failures.push({ backend: "webkit", reason: error.message });
-				next = chromiumKind(params, session);
+				next = managedBrowserKind("camoufox", params, session);
 			} else {
 				throw error;
 			}
@@ -566,15 +556,12 @@ const failedWebKitUpdates = new Set<string>();
 /**
  * Download oms's WebKit engine into its default location
  * ({@link webKitEngineToInstall}) before an open that needs it. A missing
- * engine is downloaded for an open with `app: "webkit"`, or one that otherwise
- * ends at managed Chromium (headless, or visible where released engines ship a
- * viewer) while Chromium itself would first be downloaded: with no browser
- * installed, oms's own engine comes before Chrome for Testing. An outdated
- * engine is updated to {@link ABKIT_VERSION} before an open that would run it,
- * once per process. Like Chrome's download, it runs before the open's deadline
- * starts.
+ * engine is downloaded for `app: "webkit"`, or when opted-in WebKit would
+ * otherwise leave the open on Camoufox and the engine can show the requested
+ * window. An outdated engine is updated to {@link ABKIT_VERSION} before
+ * use, once per process. Downloads do not count against the open deadline.
  *
- * Returns why an automatic download failed, for the open to go on to Chromium
+ * Returns why an automatic download failed, for the open to go on to Camoufox
  * saying so; for `app: "webkit"` a failed download throws. A failed update is
  * logged, and the open runs the engine already installed.
  */
@@ -583,6 +570,7 @@ async function installWebKitForOpen(
 	params: BrowserParams,
 	signal?: AbortSignal,
 ): Promise<string | undefined> {
+	if (params.app === "camoufox" || params.app === "chromium") return undefined;
 	const explicit = params.app === "webkit";
 	const pending = await webKitEngineToInstall({
 		settingEnabled: explicit || cfgBrowserWebKit.get(session.settings),
@@ -608,9 +596,8 @@ async function installWebKitForOpen(
 	}
 	if (!explicit) {
 		const kind = resolveBrowserKind(params, session);
-		if (kind.kind !== "headless" || params.app === "chromium") return undefined;
+		if (kind.kind !== "camoufox") return undefined;
 		if (!kind.headless && !VIEWER_PLATFORMS.includes(process.platform)) return undefined;
-		if (!(await chromiumNeedsDownload())) return undefined;
 	}
 	try {
 		await untilAborted(signal, () => installWebKitEngine(engineDir));
@@ -656,14 +643,21 @@ async function openOnKind(
 			"The oms browser relay cannot choose where Chrome saves downloads: open the tab without `downloads`, and tab.waitForDownload() and tab.downloads() report where Chrome saved each file.",
 		);
 	}
+	if (kind.kind === "camoufox") {
+		if (params.target !== undefined) {
+			throw new ToolError('Camoufox opens its own tab. To adopt a page, pass app: "relay" or a CDP endpoint.');
+		}
+		if (params.downloads !== undefined) {
+			throw new ToolError(
+				'Camoufox does not support managed downloads. Pass app: "chromium" to set a download folder.',
+			);
+		}
+	}
 
-	// First browser use may have to download Chrome for Testing (~180 MB).
-	// That is a one-time install, not part of the open, so it runs before the
-	// deadline below starts: charged against the 30s default it timed out on
-	// connections where installation alone exceeds that budget.
-	// The download promise is module-cached, so a caller abort here leaves it
-	// finishing in the background and the next open picks up the result.
+	// First-use engine installation is outside the open deadline. The shared
+	// install can finish even if this caller aborts, and the next open reuses it.
 	if (kind.kind === "headless") await untilAborted(signal, () => ensureChromiumExecutable());
+	if (kind.kind === "camoufox") await untilAborted(signal, () => ensureCamoufoxEngine());
 
 	// The requested timeout must cover the *entire* open — browser
 	// acquisition (CDP discovery/connect), queued tab acquisition, worker
@@ -966,6 +960,8 @@ function describeBrowser(tab: TabSession): string {
 	switch (handle.kind.kind) {
 		case "headless":
 			return `headless browser (${handle.kind.headless ? "hidden" : "visible"}${handle.sharedDaemon ? ", shared" : ""})`;
+		case "camoufox":
+			return `Camoufox (${handle.kind.headless ? "headless" : "visible"})`;
 		case "spawned":
 			return `spawned ${handle.kind.path} (pid ${handle.pid ?? "?"})`;
 		case "connected":
@@ -998,6 +994,8 @@ function describeKind(kind: BrowserKind): string {
 	switch (kind.kind) {
 		case "headless":
 			return `headless ${kind.headless ? "hidden" : "visible"}`;
+		case "camoufox":
+			return `Camoufox (${kind.headless ? "headless" : "visible"})`;
 		case "spawned":
 			return `spawned:${kind.path}`;
 		case "connected":
@@ -1017,7 +1015,8 @@ function sameBrowserKind(a: BrowserKind, b: BrowserKind): boolean {
 	if (a.kind !== b.kind) return false;
 	switch (a.kind) {
 		case "headless":
-			return b.kind === "headless" && a.headless === b.headless && !!a.insecure === !!b.insecure;
+		case "camoufox":
+			return b.kind === a.kind && a.headless === b.headless && !!a.insecure === !!b.insecure;
 		case "spawned": {
 			if (b.kind !== "spawned" || a.path !== b.path) return false;
 			const aArgs = a.args ?? [];

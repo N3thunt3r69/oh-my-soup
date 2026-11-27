@@ -30,8 +30,6 @@ function createBrowserHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -58,7 +56,7 @@ describe("browser open during first-use Chromium download", () => {
 	// fake timers cannot advance the worker's clock. Delay only the install,
 	// then drive a real page through Eval to catch an outer watchdog reset.
 	it.skipIf(!CHROMIUM_AVAILABLE)(
-		"keeps the Eval kernel alive through installation and then drives a page with default browser options",
+		"keeps the Eval kernel alive through Chromium installation and then drives a page with the default open timeout",
 		async () => {
 			const executable = await launch.ensureChromiumExecutable();
 			const session: ToolSession = {
@@ -67,7 +65,6 @@ describe("browser open during first-use Chromium download", () => {
 				getSessionFile: () => null,
 				getSessionSpawns: () => null,
 				settings: Settings.isolated({
-					"browser.webkit": false,
 					"async.enabled": false,
 					"browser.cmux": false,
 					"browser.tern": false,
@@ -87,7 +84,7 @@ describe("browser open during first-use Chromium download", () => {
 			const resultPromise = tool.execute("browser-download-eval", {
 				language: "js",
 				timeout: 1,
-				code: `var tab = await browser.open();
+				code: `var tab = await browser.open({ app: "chromium" });
 await tab.goto('data:text/html,<button onclick="document.title=123">Run</button>');
 await tab.click("button");
 print(marker, await tab.title());
@@ -119,7 +116,10 @@ await tab.close();`,
 		});
 		const invoke = createBrowserHost();
 		const controller = new AbortController();
-		const opening = invoke({ action: "open", name: "download", url: "about:blank", timeout: 30 }, controller.signal);
+		const opening = invoke(
+			{ action: "open", app: "chromium", name: "download", url: "about:blank", timeout: 30 },
+			controller.signal,
+		);
 		await entered.promise;
 		controller.abort();
 		await expect(opening).rejects.toBeInstanceOf(ToolAbortError);

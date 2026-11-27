@@ -16,8 +16,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -56,6 +54,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser accessibility audit", () => {
 </body></html>`;
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name: "a11y",
 			url: `data:text/html,${encodeURIComponent(html)}`,
 		});

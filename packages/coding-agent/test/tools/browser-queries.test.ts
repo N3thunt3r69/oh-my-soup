@@ -14,8 +14,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -65,7 +63,7 @@ beforeAll(async () => {
 		<button id="enabled">Enabled</button><button id="disabled" disabled>Disabled</button>
 		<input id="checked" type="checkbox" checked><input id="unchecked" type="checkbox">
 		<div id="empty"></div>`;
-	await invoke({ action: "open", name, url: `data:text/html,${encodeURIComponent(html)}` });
+	await invoke({ action: "open", app: "chromium", name, url: `data:text/html,${encodeURIComponent(html)}` });
 	const namesHtml = `<!doctype html>
 		<button title="Open the cart">Cart</button>
 		<button><span aria-hidden="true">⚙</span> Settings</button>
@@ -88,7 +86,12 @@ beforeAll(async () => {
 		<button aria-labelledby="archive-label"></button><span id="archive-label" hidden>Archive <b>item</b></span>
 		<span id="trash-label">Trash</span>
 		<ul role="tree"><li role="treeitem"><input type="checkbox">Node</li><li role="treeitem"><select multiple><option selected>Red</option><option selected>Blue</option></select></li><li role="treeitem"><select aria-label="Palette"><option selected>Green</option></select></li><li role="treeitem"><input type="button" value="Delete" aria-label="Remove"></li><li role="treeitem"><input type="range" aria-valuetext="Medium" value="50"></li><li role="treeitem"><img alt="Delete" aria-labelledby="trash-label" src="data:,"></li></ul>`;
-	await invoke({ action: "open", name: namesTab, url: `data:text/html,${encodeURIComponent(namesHtml)}` });
+	await invoke({
+		action: "open",
+		app: "chromium",
+		name: namesTab,
+		url: `data:text/html,${encodeURIComponent(namesHtml)}`,
+	});
 	// Markup whose role or name the page-side role/ handler computed differently from Chrome's accessibility tree.
 	const axHtml = `<!doctype html>
 		<style>#buy::before { content: "Buy "; }</style><button id="buy">now</button>
@@ -108,7 +111,7 @@ beforeAll(async () => {
 			shadow.innerHTML = "<button>Shadow</button>";
 			shadow.querySelector("button").onclick = event => { event.target.textContent = "Shadow clicked"; };
 		</script>`;
-	await invoke({ action: "open", name: axTab, url: `data:text/html,${encodeURIComponent(axHtml)}` });
+	await invoke({ action: "open", app: "chromium", name: axTab, url: `data:text/html,${encodeURIComponent(axHtml)}` });
 });
 
 afterAll(async () => {

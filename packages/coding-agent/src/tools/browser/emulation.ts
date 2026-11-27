@@ -141,6 +141,18 @@ export class BrowserEmulationController {
 
 	/** Merge supplied overrides, apply the effective state, and return a detached state snapshot. */
 	async emulate(options: BrowserEmulateOptions = {}): Promise<BrowserEmulateOptions> {
+		if (this.#page.browser().protocol === "webDriverBiDi") {
+			// Refuse before persisting the options: an unsupported setting must not poison every later run's reapply().
+			for (const key of ["device", "colorScheme", "reducedMotion", "cpuThrottling"] as const) {
+				if (hasOwn(options, key)) throw new ToolError(`Camoufox does not support CDP ${key} emulation.`);
+			}
+			if (options.geolocation === null)
+				throw new ToolError(
+					"Camoufox cannot clear a geolocation override through Puppeteer; reopen the tab to reset it.",
+				);
+			if (options.network !== undefined && options.network !== null)
+				throw new ToolError("Camoufox supports offline mode, not CDP network throttling; use { offline: true }.");
+		}
 		Object.assign(this.#state, copyOptions(options));
 		await this.reapply();
 		return copyOptions(this.#state);

@@ -15,8 +15,6 @@ const session: ToolSession = {
 	getSessionSpawns: () => "*",
 	getEvalKernelOwnerId: () => OWNER_ID,
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -83,7 +81,7 @@ afterAll(async () => {
 
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser device, network, media, and clipboard emulation", () => {
 	it("persists independent overrides and exposes them to page APIs and requests", async () => {
-		await invoke({ action: "open", name: "emulation", url: pageUrl });
+		await invoke({ action: "open", app: "chromium", name: "emulation", url: pageUrl });
 		try {
 			const deviceNames = (await call("devices")) as string[];
 			expect(deviceNames).toContain("iPhone 14");

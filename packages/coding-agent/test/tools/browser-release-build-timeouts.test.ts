@@ -38,8 +38,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -92,7 +90,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser timeouts with release-build class 
 		});
 		const invoke = createHost();
 		try {
-			await invoke({ action: "open", name: "minified-timeout", url: `${baseUrl}/start` });
+			await invoke({ action: "open", app: "chromium", name: "minified-timeout", url: `${baseUrl}/start` });
 		} finally {
 			Object.defineProperty(globalThis, "Worker", workerDescriptor);
 		}

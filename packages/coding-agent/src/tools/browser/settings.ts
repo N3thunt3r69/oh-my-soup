@@ -63,7 +63,7 @@ export const cfgBrowserHeadless = register({
 		group: "Grep & Browser",
 		label: "Headless Browser",
 		description:
-			"Run the browser without a window (disable to show it). oms's WebKit tabs gain or lose their windows at once where the engine ships its viewer (macOS); elsewhere a visible browser is Chromium, launched in the new mode by the next open.",
+			"Run the browser without a window (disable to show it). WebKit tabs change at once where the engine ships its viewer (macOS); for Camoufox and Chromium this applies to the next tab opened.",
 	},
 });
 
@@ -96,13 +96,13 @@ export const cfgBrowserTern = register({
 export const cfgBrowserWebKit = register({
 	id: "browser.webkit",
 	type: "boolean",
-	default: true,
+	default: false,
 	ui: {
 		tab: "tools",
 		group: "Grep & Browser",
 		label: "WebKit Browser",
 		description:
-			'Open browser tabs in oms\'s own headless WebKit engine instead of managed Chromium when the engine is installed (oms downloads it to ~/.o2/lib/abkit before Chrome for Testing when no browser is installed; see Browser WebKit Path). Chromium still opens a visible browser where the engine ships no viewer, and tabs the engine fails to start; an explicit app, the relay, Browser CDP URL, Tern and cmux take precedence; app "chromium" opts one open out. Set PI_BROWSER_WEBKIT=0 or PI_BROWSER_WEBKIT=1 to override.',
+			'Prefer WebKit over Camoufox for managed tabs. WebKit needs its viewer for visible tabs; if it cannot open a tab, Camoufox takes over. Use app "webkit" or "camoufox" to choose for one open. PI_BROWSER_WEBKIT=0 or PI_BROWSER_WEBKIT=1 overrides this setting.',
 	},
 });
 

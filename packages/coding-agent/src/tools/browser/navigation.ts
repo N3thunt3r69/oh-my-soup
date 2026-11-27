@@ -171,7 +171,9 @@ export async function navigateMainFrame(
 	signal: AbortSignal | undefined,
 	navigate: (options: WaitForOptions) => Promise<unknown>,
 ): Promise<void> {
-	if (waitUntil !== "load" && waitUntil !== "domcontentloaded") {
+	// BiDi's native navigation already waits on this browsing context, not Chromium's
+	// aggregate frame lifecycle. Its frames do not have CDP's _lifecycleEvents.
+	if ((waitUntil !== "load" && waitUntil !== "domcontentloaded") || page.browser().protocol === "webDriverBiDi") {
 		await untilAborted(signal, () => navigate({ waitUntil, timeout }));
 		return;
 	}

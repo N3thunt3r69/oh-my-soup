@@ -76,8 +76,6 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -221,7 +219,7 @@ addEventListener("keyup", event => log.push("keyup:" + event.key), true);
 		const context = { session, toolCallId };
 		const tabName = `${toolCallId}-${crypto.randomUUID()}`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(gestureHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(gestureHtml)}` },
 			context,
 		);
 		try {
@@ -331,7 +329,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser interaction parity", () => {
 		const wrappedHtml = `<!doctype html><p id="para" style="width:33ch;font:16px/20px monospace;margin:0">aaaaaaaaaaaaaaaaaaaaaaa <a id="link" href="#">wrapped link</a> bbbbbbbbbbbbbbbbbbbbbbbbbbbb</p>
 <script>window.clicked = []; document.addEventListener("click", event => { clicked.push(event.target.id); event.preventDefault(); });</script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(wrappedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(wrappedHtml)}` },
 			context,
 		);
 		try {
@@ -381,7 +379,7 @@ window.clicked = [];
 document.addEventListener("click", event => clicked.push(event.composedPath().find(node => node.localName === "button")?.id));
 </script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(slottedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(slottedHtml)}` },
 			context,
 		);
 		try {
@@ -423,7 +421,7 @@ return { open, covered, clicked: await tab.evaluate(() => window.clicked), tern 
 <input id="other">`;
 		const context = { session, toolCallId: "browser-locked" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(lockedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(lockedHtml)}` },
 			context,
 		);
 		try {
@@ -483,6 +481,7 @@ return {
 
 		await invoke({
 			action: "open",
+			app: "chromium",
 			name: TAB_NAME,
 			url: `data:text/html,${encodeURIComponent(html)}`,
 		});
@@ -595,7 +594,12 @@ resetSwap();
 document.querySelector("#swap").addEventListener("change", event => { event.target.innerHTML = '<option value="z" selected>Z</option>'; });
 </script>`;
 		await prelude.invoke(
-			{ action: "open", name: SELECT_TAB_NAME, url: `data:text/html,${encodeURIComponent(selectHtml)}` },
+			{
+				action: "open",
+				app: "chromium",
+				name: SELECT_TAB_NAME,
+				url: `data:text/html,${encodeURIComponent(selectHtml)}`,
+			},
 			context,
 		);
 		try {
@@ -693,7 +697,12 @@ return { byLabel, afterLabel, byValue, handleByLabel, afterHandle, valueWins, cl
 		const prelude = createBrowserPrelude(session);
 		const context = { session, toolCallId: "browser-combos" };
 		await prelude.invoke(
-			{ action: "open", name: COMBO_TAB_NAME, url: `data:text/html,${encodeURIComponent(comboHtml)}` },
+			{
+				action: "open",
+				app: "chromium",
+				name: COMBO_TAB_NAME,
+				url: `data:text/html,${encodeURIComponent(comboHtml)}`,
+			},
 			context,
 		);
 		try {
@@ -742,7 +751,12 @@ return { page, spelled, shifted, replaced: await tab.value("#field"), frame, opt
 			const prelude = createBrowserPrelude(session);
 			const context = { session, toolCallId: "browser-clipboard-keys" };
 			await prelude.invoke(
-				{ action: "open", name: COMBO_TAB_NAME, url: `data:text/html,${encodeURIComponent(comboHtml)}` },
+				{
+					action: "open",
+					app: "chromium",
+					name: COMBO_TAB_NAME,
+					url: `data:text/html,${encodeURIComponent(comboHtml)}`,
+				},
 				context,
 			);
 			try {
@@ -793,7 +807,7 @@ field.addEventListener("change", () => reported.push("change:" + field.value));
 </script>`;
 		const context = { session, toolCallId: "browser-cleared" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(clearedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(clearedHtml)}` },
 			context,
 		);
 		try {
@@ -849,7 +863,7 @@ render();
 </script>`;
 		const context = { session, toolCallId: "browser-rich-editor" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(editorHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(editorHtml)}` },
 			context,
 		);
 		try {
@@ -900,7 +914,7 @@ editor.addEventListener("beforeinput", event => {
 </script>`;
 		const context = { session, toolCallId: "browser-editor-synced" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(syncedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(syncedHtml)}` },
 			context,
 		);
 		try {
@@ -932,7 +946,7 @@ src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></div><div id="hidden" contente
 <script>document.querySelector("#blank").append("");</script>`;
 		const context = { session, toolCallId: "browser-editable-clear" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(clearHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(clearHtml)}` },
 			context,
 		);
 		try {
@@ -975,7 +989,7 @@ document.querySelector("#wrapped").addEventListener("focus", () => document.quer
 </script>`;
 		const context = { session, toolCallId: "browser-editable-focus" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(focusHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(focusHtml)}` },
 			context,
 		);
 		try {
@@ -1015,7 +1029,7 @@ document.querySelector("#host").addEventListener("focus", () => document.querySe
 </script>`;
 		const context = { session, toolCallId: "browser-editable-inner-focus" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(innerHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(innerHtml)}` },
 			context,
 		);
 		try {
@@ -1047,7 +1061,7 @@ window.closedEditor = root.firstChild;
 </script>`;
 		const context = { session, toolCallId: "browser-editable-closed" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(closedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(closedHtml)}` },
 			context,
 		);
 		try {
@@ -1086,7 +1100,7 @@ composer.addEventListener("keydown", event => {
 </script>`;
 		const context = { session, toolCallId: "browser-editable-lines" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(linesHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(linesHtml)}` },
 			context,
 		);
 		try {
@@ -1129,7 +1143,7 @@ for (const type of ["input", "change"]) {
 </script>`;
 		const context = { session, toolCallId: "browser-pickers" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(pickersHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(pickersHtml)}` },
 			context,
 		);
 		try {
@@ -1224,7 +1238,7 @@ return { values, reported: await tab.evaluate(() => window.reported), refused, a
 		const html = `<!doctype html><input id="color" type="color" value="#123456"><input id="date" type="date" value="2026-10-12">`;
 		const context = { session, toolCallId: "browser-picker-css" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(html)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(html)}` },
 			context,
 		);
 		try {
@@ -1280,7 +1294,12 @@ return { colors, color: await tab.value("#color"), refused, date: await tab.valu
 		const xhtml = `<html xmlns="http://www.w3.org/1999/xhtml"><body><input id="date" type="date"/></body></html>`;
 		const context = { session, toolCallId: "browser-picker-xhtml" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:application/xhtml+xml,${encodeURIComponent(xhtml)}` },
+			{
+				action: "open",
+				app: "chromium",
+				name: tabName,
+				url: `data:application/xhtml+xml,${encodeURIComponent(xhtml)}`,
+			},
 			context,
 		);
 		try {
@@ -1308,7 +1327,7 @@ return { tag: await tab.evaluate(() => document.querySelector("#date").tagName),
 		const xml = `<root><input xmlns="http://www.w3.org/1999/xhtml" id="date" type="date" value="2026-10-12"/></root>`;
 		const context = { session, toolCallId: "browser-picker-xml" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:application/xml,${encodeURIComponent(xml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:application/xml,${encodeURIComponent(xml)}` },
 			context,
 		);
 		try {
@@ -1359,7 +1378,7 @@ field.addEventListener("input", () => {
 </script>`;
 		const context = { session, toolCallId: "browser-picker-tracker" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(trackerHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(trackerHtml)}` },
 			context,
 		);
 		try {
@@ -1402,7 +1421,7 @@ customElements.define("x-range", class extends HTMLInputElement {
 </script><input id="volume" is="x-range" type="range" min="0" max="10" aria-label="Volume">`;
 		const context = { session, toolCallId: "browser-picker-accessor" };
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(accessorHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(accessorHtml)}` },
 			context,
 		);
 		try {
@@ -1446,7 +1465,12 @@ return {
 <iframe id="inner" srcdoc='<!doctype html><input id="deep" value="stale"><button id="go" onclick="this.dataset.clicked=1">Go</button>'></iframe>`;
 		const context = { session, toolCallId: "browser-starved" };
 		await prelude.invoke(
-			{ action: "open", name: STARVED_TAB_NAME, url: `data:text/html,${encodeURIComponent(starvedHtml)}` },
+			{
+				action: "open",
+				app: "chromium",
+				name: STARVED_TAB_NAME,
+				url: `data:text/html,${encodeURIComponent(starvedHtml)}`,
+			},
 			context,
 		);
 		try {
@@ -1508,7 +1532,7 @@ document.addEventListener("change", event => { if (event.isTrusted) changes++; }
 document.addEventListener("click", event => { if (event.target.closest("a")) { links++; event.preventDefault(); } });
 </script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(customHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(customHtml)}` },
 			context,
 		);
 		try {
@@ -1581,7 +1605,7 @@ return { ...state, nested, shadowed, rightClick };`,
 <div class="item"><input id="agree" type="checkbox"><label for="agree">I agree</label></div>
 <script>window.changes = 0; document.addEventListener("change", event => { if (event.isTrusted) changes++; });</script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(radiosHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(radiosHtml)}` },
 			context,
 		);
 		try {
@@ -1637,7 +1661,12 @@ customElements.define("s-button", class extends HTMLElement {
 });
 </script>`;
 		await prelude.invoke(
-			{ action: "open", name: TEXT_TAB_NAME, url: `data:text/html,${encodeURIComponent(textHtml)}` },
+			{
+				action: "open",
+				app: "chromium",
+				name: TEXT_TAB_NAME,
+				url: `data:text/html,${encodeURIComponent(textHtml)}`,
+			},
 			context,
 		);
 		try {
@@ -1685,7 +1714,7 @@ return { blocked, afterSnippets, final: await tab.evaluate(() => window.clicks) 
 <button onclick="window.picks.push('visible')">Pick</button>
 <script>window.picks = [];</script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(clippedHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(clippedHtml)}` },
 			context,
 		);
 		try {
@@ -1721,7 +1750,7 @@ return { picks: await tab.evaluate(() => window.picks), panelScroll: await tab.e
 <div id="wrap"><button style="width: 120px" onclick="window.picks.push('pseudo')">Pick</button></div>
 <button onclick="window.picks.push('later')">Pick</button>`,
 		};
-		await prelude.invoke({ action: "open", name: tabName, url: "about:blank" }, context);
+		await prelude.invoke({ action: "open", app: "chromium", name: tabName, url: "about:blank" }, context);
 		try {
 			const result = await prelude.invoke(
 				{
@@ -2027,7 +2056,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser element handle clicks", () => {
 		const menuHtml = `<!doctype html><button id="menu">Menu</button>
 <script>window.presses = []; for (const type of ["mousedown", "dblclick", "contextmenu"]) document.querySelector("#menu").addEventListener(type, event => { presses.push(type + ":" + event.button); event.preventDefault(); });</script>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(menuHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(menuHtml)}` },
 			context,
 		);
 		try {
@@ -2064,7 +2093,7 @@ return await tab.evaluate(() => window.presses);`,
 		const record = `window.presses = []; for (const type of ["mousedown", "dblclick", "contextmenu"]) document.querySelector("#menu").addEventListener(type, event => { presses.push(type + ":" + event.button); event.preventDefault(); });`;
 		const menuHtml = `<!doctype html><button id="menu">Menu</button><script>${record}</script><iframe name="inner" srcdoc="<button id='menu'>Menu</button>"></iframe>`;
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(menuHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(menuHtml)}` },
 			context,
 		);
 		try {
@@ -2111,6 +2140,7 @@ addEventListener("scroll", () => { const vol = document.querySelector("#vol"); i
 		await prelude.invoke(
 			{
 				action: "open",
+				app: "chromium",
 				name: tabName,
 				url: `data:text/html,${encodeURIComponent(`${listHtml}<script>${frameScript}</script>`)}`,
 			},
@@ -2213,7 +2243,7 @@ return { clicks: await tab.evaluate(clicks), frameClicks: await inner.evaluate(c
 		const tabName = `removed-click-${crypto.randomUUID()}`;
 		const listHtml = replacingList('document.querySelector("#list").innerHTML = ""');
 		await prelude.invoke(
-			{ action: "open", name: tabName, url: `data:text/html,${encodeURIComponent(listHtml)}` },
+			{ action: "open", app: "chromium", name: tabName, url: `data:text/html,${encodeURIComponent(listHtml)}` },
 			context,
 		);
 		try {

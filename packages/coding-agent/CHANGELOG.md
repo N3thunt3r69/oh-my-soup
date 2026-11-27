@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Restored Camoufox as the default managed browser in Eval, with isolated named tabs and the browser data needed by standalone builds.
+
 ## [18.20.5] - 2026-11-16
 
 ### Fixed

@@ -3,12 +3,10 @@
  * host executable runs headless web views and answers Tern's browser protocol
  * over its standard streams (`host.ts`). The engine directory is installed as
  * `~/.o2/lib/abkit`, where Tern looks for it too, and holds the host as
- * `ABHost` (`ABHost.exe` on Windows). It is the browser an open gets when
- * nothing else is selected and the engine is installed; Chromium takes over
- * when it is not, and for a visible window where the engine ships no viewer.
- * A missing engine is downloaded into that directory (`install.ts`) for
- * `app: "webkit"`, and before Chrome for Testing when no browser is installed;
- * an outdated one is updated before an open that uses it.
+ * `ABHost` (`ABHost.exe` on Windows). Select it with `app: "webkit"`, or
+ * opt in via `browser.webkit` / `PI_BROWSER_WEBKIT=1`. Opted-in WebKit falls
+ * back to Camoufox for visible windows without a viewer or if it cannot start.
+ * The default engine directory is provisioned and updated by `install.ts`.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -36,7 +34,7 @@ export interface WebKitKind {
 
 /** Inputs of {@link resolveWebKitKind}. */
 export interface ResolveWebKitKindOptions {
-	/** `browser.webkit` setting (default true); `PI_BROWSER_WEBKIT=0|1` overrides it. */
+	/** `browser.webkit` setting; `PI_BROWSER_WEBKIT=0|1` overrides it. */
 	settingEnabled?: boolean;
 	/** `browser.webkitPath` setting: the engine directory or its host executable. */
 	settingPath?: string;

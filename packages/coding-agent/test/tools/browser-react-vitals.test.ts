@@ -19,8 +19,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -111,7 +109,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser React introspection and Web Vitals
 		const page = encodeURIComponent(
 			'<!doctype html><html><head><style>body{margin:0}#target{height:80px;background:#ddd}</style></head><body><div id="target">Contentful paint</div></body></html>',
 		);
-		await invoke({ action: "open", name: "vitals", url: `data:text/html;charset=utf-8,${page}` });
+		await invoke({ action: "open", app: "chromium", name: "vitals", url: `data:text/html;charset=utf-8,${page}` });
 		await invoke({
 			action: "run",
 			name: "vitals",
@@ -134,7 +132,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser React introspection and Web Vitals
 	}, 30_000);
 
 	test("walks, inspects, profiles, and reports Suspense for a React 18 app", async () => {
-		await invoke({ action: "open", name: "react", url: server.url.href });
+		await invoke({ action: "open", app: "chromium", name: "react", url: server.url.href });
 		const missingHook = await invoke({
 			action: "run",
 			name: "react",

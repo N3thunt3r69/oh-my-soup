@@ -98,8 +98,6 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -136,7 +134,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile", () => {
 		const prelude = createBrowserPrelude(session);
 		const context = { session, toolCallId: "browser-upload-inert" };
 		const name = `upload-${crypto.randomUUID()}`;
-		await prelude.invoke({ action: "open", name, url }, context);
+		await prelude.invoke({ action: "open", app: "chromium", name, url }, context);
 		try {
 			const result = await prelude.invoke(
 				{
@@ -188,7 +186,7 @@ return { errors, log: await tab.evaluate(() => window.log) };`,
 		const prelude = createBrowserPrelude(session);
 		const context = { session, toolCallId: "browser-upload-navigating" };
 		const name = `upload-${crypto.randomUUID()}`;
-		await prelude.invoke({ action: "open", name, url: `${url}navigating` }, context);
+		await prelude.invoke({ action: "open", app: "chromium", name, url: `${url}navigating` }, context);
 		try {
 			const result = await prelude.invoke(
 				{

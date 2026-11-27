@@ -19,8 +19,6 @@ const session: ToolSession = {
 	getSessionFile: () => null,
 	getSessionSpawns: () => "*",
 	settings: Settings.isolated({
-		// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-		"browser.webkit": false,
 		"browser.enabled": true,
 		"browser.headless": true,
 		"browser.cmux": false,
@@ -75,7 +73,12 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser console capture and performance ar
 				console.warn("fixture warning", { source: "page" });
 				throw new Error("fixture boom");
 			</script>`;
-		await invoke({ action: "open", name: "console", url: `data:text/html,${encodeURIComponent(html)}` });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "console",
+			url: `data:text/html,${encodeURIComponent(html)}`,
+		});
 		try {
 			const consoleResult = (await call("console", [{ level: "warn" }])) as CaptureResult;
 			const warning = consoleResult.entries.find(entry => entry.text.includes("fixture warning"));
@@ -136,7 +139,12 @@ await wait(5_000);`,
 		const html = `<!doctype html><script>
 			console.log("hostile", { toString: "x", valueOf: "y" });
 		</script>`;
-		await invoke({ action: "open", name: "console", url: `data:text/html,${encodeURIComponent(html)}` });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "console",
+			url: `data:text/html,${encodeURIComponent(html)}`,
+		});
 		try {
 			const first = (await call("console")) as CaptureResult;
 			expect(first.entries.find(entry => entry.text === 'hostile {"toString":"x","valueOf":"y"}')).toMatchObject({
@@ -153,7 +161,12 @@ await wait(5_000);`,
 	}, 30_000);
 
 	it("keeps the fields of non-Error rejections in page errors, bounded like console arguments", async () => {
-		await invoke({ action: "open", name: "console", url: "data:text/html,<title>rejections</title>" });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "console",
+			url: "data:text/html,<title>rejections</title>",
+		});
 		try {
 			await call("evaluate", [
 				`(() => {
@@ -183,7 +196,12 @@ await wait(5_000);`,
 	}, 30_000);
 
 	it("keeps the cmux page hook from throwing on values whose text conversion throws", async () => {
-		await invoke({ action: "open", name: "console", url: "data:text/html,<title>cmux hook</title>" });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "console",
+			url: "data:text/html,<title>cmux hook</title>",
+		});
 		try {
 			const result = await call("evaluate", [
 				`(() => {
@@ -213,7 +231,12 @@ await wait(5_000);`,
 	}, 30_000);
 
 	it("keeps the fields of non-Error rejections in the cmux page hook", async () => {
-		await invoke({ action: "open", name: "console", url: "data:text/html,<title>cmux rejections</title>" });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name: "console",
+			url: "data:text/html,<title>cmux rejections</title>",
+		});
 		try {
 			const result = await call("evaluate", [
 				`(async () => {
@@ -237,7 +260,7 @@ await wait(5_000);`,
 	}, 30_000);
 
 	it("writes Chromium traces and CPU profiles and reports lifecycle metrics", async () => {
-		await invoke({ action: "open", name: "console", url: "data:text/html,<title>profile</title>" });
+		await invoke({ action: "open", app: "chromium", name: "console", url: "data:text/html,<title>profile</title>" });
 		try {
 			const tracePath = path.join(root, "capture-trace.json");
 			await call("traceStart", [{ screenshots: false }]);

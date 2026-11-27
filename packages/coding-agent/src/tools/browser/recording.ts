@@ -360,6 +360,10 @@ class CdpRecordingSource implements RecordingFrameSource {
 
 /** Frame source backed by a CDP `Page.startScreencast` session on `page`. */
 export function createCdpRecordingSource(page: Page): RecordingFrameSource {
+	if (page.browser().protocol === "webDriverBiDi")
+		throw new BrowserRecordingError(
+			"Recording requires Chromium's DevTools screencast; use tab.screenshot() on Camoufox.",
+		);
 	return new CdpRecordingSource(page);
 }
 

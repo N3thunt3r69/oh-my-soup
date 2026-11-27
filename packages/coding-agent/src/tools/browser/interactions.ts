@@ -1729,6 +1729,10 @@ export async function prepareElementUpload(
 	if (inputType.tag === "INPUT" && inputType.type.toLowerCase() === "file") {
 		return await prepareInputUpload(handle, absolutePaths, route, staging, signal);
 	}
+	if (staging.protocol === "webDriverBiDi")
+		throw new ToolError(
+			`${label}: chooser-trigger and drop-zone uploads require CDP; on Camoufox target the <input type=file> directly.`,
+		);
 	const sources = await openUploadSources(absolutePaths, signal);
 	if (route === "contents") refuseFolders(sources);
 

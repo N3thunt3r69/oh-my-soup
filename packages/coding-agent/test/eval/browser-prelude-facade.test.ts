@@ -67,8 +67,6 @@ function makeSession(getPreludes?: () => readonly EvalPreludeDefinition[]): Tool
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.relay": false,
@@ -665,7 +663,7 @@ describe("browser facade Chromium helper E2E", () => {
 
 			try {
 				await runInContext(
-					"(async () => { globalThis.__e2eTab = await browser.open({ name: __name__, url: __url__ }); })()",
+					'(async () => { globalThis.__e2eTab = await browser.open({ app: "chromium", name: __name__, url: __url__ }); })()',
 					context,
 				);
 				await runInContext('__e2eTab.click("text/Go")', context);

@@ -164,9 +164,11 @@ async function runSmokeTest(): Promise<void> {
 	const { smokeTestTerminalOutputWorker } = await import("./launch/terminal-output-worker-client");
 	const { smokeTestTextPredictDaemon } = await import("./predict/client");
 	const { smokeTestSubagentWorker } = await import("./thread/subagent-worker");
+	const { smokeTestCamoufoxAssets } = await import("./tools/browser/launch");
 	await smokeTestSyncWorker();
 	await smokeTestSpotlightWorker();
 	await smokeTestStatsActivityWorker();
+	await smokeTestCamoufoxAssets();
 
 	const statsServer = await startServer(0);
 	try {

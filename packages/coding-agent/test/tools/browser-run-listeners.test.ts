@@ -31,8 +31,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -58,7 +56,7 @@ afterAll(async () => {
 describe.skipIf(!CHROMIUM_AVAILABLE)("browser run page listeners", () => {
 	test("removes run-owned listeners and keeps worker listeners across runs", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "listeners", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "listeners", url: `${baseUrl}/` });
 		const baseline = valueOf(
 			await invoke({ action: "run", name: "listeners", code: `return page.listenerCount("console");` }),
 		);
@@ -85,7 +83,7 @@ return { added, cleared: page.listenerCount("console") };`,
 
 	test("an escaped page reference removes only the run's listeners", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "escaped", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "escaped", url: `${baseUrl}/` });
 		const counts = `return ["console", "request", "dialog"].map(type => page.listenerCount(type));`;
 		const baseline = valueOf(await invoke({ action: "run", name: "escaped", code: counts })) as number[];
 		const during = valueOf(
@@ -106,7 +104,7 @@ return added;`,
 
 	test("removes listeners a run-owned handler adds while handling an event", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "nested", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "nested", url: `${baseUrl}/` });
 		// Page `console` events never fire here (puppeteer does not enable Runtime); `request` does.
 		const baseline = valueOf(
 			await invoke({ action: "run", name: "nested", code: `return page.listenerCount("request");` }),
@@ -129,7 +127,7 @@ return null;`,
 
 	test("removes page listeners a browser event callback adds during the run", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "callback", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "callback", url: `${baseUrl}/` });
 		const baseline = valueOf(
 			await invoke({ action: "run", name: "callback", code: `return page.listenerCount("console");` }),
 		);
@@ -152,7 +150,7 @@ return null;`,
 
 	test("removes page listeners a browser event callback adds through raw page references", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "raw-callback", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "raw-callback", url: `${baseUrl}/` });
 		const count = `return page.listenerCount("console");`;
 		const baseline = valueOf(await invoke({ action: "run", name: "raw-callback", code: count }));
 		// A captured `tab.page` and `mainFrame().page()` reach the page without the run facade.
@@ -177,7 +175,7 @@ return null;`;
 
 	test("wildcard listeners receive the event type and payload", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "wildcard", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "wildcard", url: `${baseUrl}/` });
 		const url = `${baseUrl}/`;
 		const seen = valueOf(
 			await invoke({
@@ -194,7 +192,7 @@ return await seen.promise;`,
 
 	test("run listeners keep puppeteer's ordering, once cancellation, payloads and requests", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "contract", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "contract", url: `${baseUrl}/` });
 		const result = valueOf(
 			await invoke({
 				action: "run",
@@ -225,7 +223,7 @@ return { order, onceCalls, reads, requestPatched };`,
 
 	test("puppeteer's own request subscriptions unsubscribe during a run", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "unsubscribe", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "unsubscribe", url: `${baseUrl}/` });
 		const counts = valueOf(
 			await invoke({
 				action: "run",
@@ -242,7 +240,7 @@ return [before, count()];`,
 
 	test("a request finishing after its run does not stall network idle in the next run", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "idle", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "idle", url: `${baseUrl}/` });
 		await invoke({
 			action: "run",
 			name: "idle",
@@ -265,7 +263,7 @@ return "idle";`,
 
 	test("a run's async request handler resolves cooperative interception after it awaits", async () => {
 		const invoke = createHost();
-		await invoke({ action: "open", name: "cooperative", url: `${baseUrl}/` });
+		await invoke({ action: "open", app: "chromium", name: "cooperative", url: `${baseUrl}/` });
 		const body = valueOf(
 			await invoke({
 				action: "run",

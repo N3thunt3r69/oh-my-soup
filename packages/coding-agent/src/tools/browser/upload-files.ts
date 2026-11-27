@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { untilAborted, withTimeout } from "@oh-my-soup/pi-utils";
 import { ToolError } from "@oh-my-soup/pi-tui/tools/tool-errors";
 import type { BunFile } from "bun";
-import type { ElementHandle, Page, Realm } from "puppeteer-core";
+import type { ElementHandle, Page, ProtocolType, Realm } from "puppeteer-core";
 import { throwIfAborted } from "../tool-errors";
 
 declare module "puppeteer-core" {
@@ -106,10 +106,16 @@ export async function readFilePayloads(absolutePaths: string[], signal?: AbortSi
 }
 
 /**
- * Set a file input's files to `paths` through `DOM.setFileInputFiles`; the browser reads them itself. Raw CDP rather than
- * `ElementHandle.uploadFile`, which an actionable handle routes back through the upload helpers.
+ * Set a file input's files to `paths`; the browser reads them itself. Use the underlying
+ * protocol operation rather than an actionable handle's uploadFile, which would recurse.
  */
 export async function setFileInputPaths(input: ElementHandle, paths: string[]): Promise<void> {
+	const frame = input.frame;
+	// Puppeteer's BiDi frame exposes input.setFiles; CDP frames expose DOM.setFileInputFiles instead.
+	if ("setFiles" in frame && typeof frame.setFiles === "function") {
+		await frame.setFiles(input, paths);
+		return;
+	}
 	await input.frame.client.send("DOM.setFileInputFiles", { objectId: input.remoteObject().objectId, files: paths });
 }
 
@@ -238,8 +244,13 @@ export class UploadStaging {
 	/** Staged copies of unchanged files, by source path and revision, so a repeated upload copies nothing. */
 	readonly #copies = new Map<string, string>();
 
-	constructor(directory: string) {
+	constructor(
+		directory: string,
+		readonly protocol: ProtocolType = "cdp",
+	) {
 		this.#directory = directory;
+		// A Camoufox process launched for this tab shares oms's filesystem.
+		if (protocol === "webDriverBiDi") this.#route = "paths";
 	}
 
 	/**

@@ -50,8 +50,6 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -73,7 +71,7 @@ async function openFixture() {
 	const prelude = createBrowserPrelude(session);
 	const context = { session, toolCallId: "browser-upload" };
 	const name = `upload-${crypto.randomUUID()}`;
-	await prelude.invoke({ action: "open", name, url }, context);
+	await prelude.invoke({ action: "open", app: "chromium", name, url }, context);
 	const attempt = async (code: string): Promise<{ error?: string; log: LogEntry[] }> => {
 		// Cells share top-level bindings, so `error` is reset explicitly. The 300 ms pause is real time: the
 		// browser fires change/cancel after the CDP call returns and signals no end.

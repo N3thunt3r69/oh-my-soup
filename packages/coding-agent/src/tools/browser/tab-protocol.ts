@@ -53,7 +53,7 @@ export type AttachPage = { kind: "create"; nearTargetId?: string } | { kind: "ow
 
 /** oms created the payload's page: closing the tab closes the page. */
 export function ownsPage(payload: WorkerInitPayload): boolean {
-	return payload.mode === "headless" || payload.page.kind !== "borrowed";
+	return payload.mode !== "attach" || payload.page.kind !== "borrowed";
 }
 
 /** Globals every page has and oms's Bun runtime lacks: run code that cannot find one was written for the page. */
@@ -73,65 +73,56 @@ export function isMissingPageGlobal(error: unknown): boolean {
 	return Array.isArray(rejections) && rejections.some(isMissingPageGlobal);
 }
 
-export type WorkerInitPayload =
-	| {
-			mode: "headless";
-			browserWSEndpoint: string;
-			safeDir: string;
-			/** The tab's upload staging folder, which outlives a recycled worker; see `UploadStaging`. */
-			uploadDir: string;
-			/** Keep the page tied to an OMS-owned worker without pinning a visible window's layout viewport. */
-			emulateViewport?: boolean;
-			viewport?: { width: number; height: number; deviceScaleFactor?: number };
-			dialogs?: "accept" | "dismiss";
-			/** Hostname patterns allowed for every page request. */
-			allowedDomains?: string[];
-			/** Document-start JavaScript sources registered before navigation. */
-			initScripts?: string[];
-			/** Absolute directory enabled for completed downloads. */
-			downloadsPath?: string;
-			/** Explicit tab user agent applied during worker initialization. */
-			userAgent?: string;
-			/** Ignore invalid HTTPS certificates for this page. */
-			insecure?: boolean;
-	  }
-	| {
-			mode: "attach";
-			browserWSEndpoint: string;
-			safeDir: string;
-			/** The tab's upload staging folder, which outlives a recycled worker; see `UploadStaging`. */
-			uploadDir: string;
-			page: AttachPage;
-			viewport?: { width: number; height: number; deviceScaleFactor?: number };
-			dialogs?: "accept" | "dismiss";
-			/** Hostname patterns allowed for every page request. */
-			allowedDomains?: string[];
-			/** Document-start JavaScript sources registered before navigation. */
-			initScripts?: string[];
-			/** Absolute directory enabled for completed downloads. */
-			downloadsPath?: string;
-			/** Explicit tab user agent applied during worker initialization. */
-			userAgent?: string;
-			/** Ignore invalid HTTPS certificates for this page. */
-			insecure?: boolean;
-			/**
-			 * Post-timeout recycle: before adopting the page, dismiss any open JS dialog and
-			 * stop a pending navigation so a blocked target cannot stall worker init (which
-			 * previously force-killed the tab). Never set for first-time Electron attach.
-			 */
-			recover?: boolean;
+interface WorkerOpenOptions {
+	browserWSEndpoint: string;
+	safeDir: string;
+	/** The tab's upload staging folder, which outlives a recycled worker; see `UploadStaging`. */
+	uploadDir: string;
+	viewport?: { width: number; height: number; deviceScaleFactor?: number };
+	dialogs?: "accept" | "dismiss";
+	/** Hostname patterns allowed for every page request. */
+	allowedDomains?: string[];
+	/** Document-start JavaScript sources registered before navigation. */
+	initScripts?: string[];
+	/** Absolute directory enabled for completed downloads. */
+	downloadsPath?: string;
+	/** Explicit tab user agent applied during worker initialization. */
+	userAgent?: string;
+	/** Ignore invalid HTTPS certificates for this tab. */
+	insecure?: boolean;
+}
 
-			/**
-			 * The user drives this browser (connected, relay): downloads keep its one browser-wide folder and real file
-			 * names, since the user's own downloads land there too. The page, borrowed user tabs included, is also
-			 * focus-emulated so a background tab takes trusted input without being selected; the emulation ends with
-			 * the CDP session (on the relay, with the bridge's last session of the tab). Unset means an OMS-launched
-			 * browser.
-			 */
-			userDriven?: boolean;
-			/** The browser is the oms relay: downloads arrive as page events, and the relay names where Chrome saved them. */
-			relay?: boolean;
-	  };
+export type WorkerInitPayload = WorkerOpenOptions &
+	(
+		| {
+				mode: "headless";
+				/** A visible Chromium window keeps its own layout viewport. */
+				emulateViewport?: boolean;
+		  }
+		/** The worker drives the initial page of its dedicated Camoufox process over WebDriver BiDi. */
+		| { mode: "camoufox" }
+		| {
+				mode: "attach";
+				page: AttachPage;
+				/**
+				 * Post-timeout recycle: before adopting the page, dismiss any open JS dialog and
+				 * stop a pending navigation so a blocked target cannot stall worker init (which
+				 * previously force-killed the tab). Never set for first-time Electron attach.
+				 */
+				recover?: boolean;
+
+				/**
+				 * The user drives this browser (connected, relay): downloads keep its one browser-wide folder and real file
+				 * names, since the user's own downloads land there too. The page, borrowed user tabs included, is also
+				 * focus-emulated so a background tab takes trusted input without being selected; the emulation ends with
+				 * the CDP session (on the relay, with the bridge's last session of the tab). Unset means an OMS-launched
+				 * browser.
+				 */
+				userDriven?: boolean;
+				/** The browser is the oms relay: downloads arrive as page events, and the relay names where Chrome saved them. */
+				relay?: boolean;
+		  }
+	);
 
 /** Result of one host tool requested by browser-run JavaScript. */
 export type ToolReply = { ok: true; value: unknown } | { ok: false; error: RunErrorPayload };

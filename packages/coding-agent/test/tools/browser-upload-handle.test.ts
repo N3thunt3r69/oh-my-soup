@@ -43,8 +43,6 @@ function makeSession(): ToolSession {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -79,7 +77,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser uploadFile", () => {
 		const prelude = createBrowserPrelude(session);
 		const context = { session, toolCallId: "browser-upload-element" };
 		const name = `upload-${crypto.randomUUID()}`;
-		await prelude.invoke({ action: "open", name, url }, context);
+		await prelude.invoke({ action: "open", app: "chromium", name, url }, context);
 		try {
 			// Relative paths name files in the session directory, which is not the process cwd. No paths clears the
 			// input. The change listeners read contents asynchronously, so the cell waits for all five entries. `window.log`

@@ -13,7 +13,7 @@ function session(settings: Record<string, unknown> = {}): ToolSession {
 		hasUI: false,
 		getSessionFile: () => null,
 		getSessionSpawns: () => null,
-		settings: Settings.isolated({ "browser.webkit": false, "browser.relay": false, ...settings }),
+		settings: Settings.isolated({ "browser.relay": false, ...settings }),
 	};
 }
 
@@ -34,7 +34,7 @@ describe("resolveTernKind", () => {
 describe("resolveBrowserKind with Tern", () => {
 	const cmuxEnv = { ...TERN_ENV, CMUX_SOCKET_PATH: "/tmp/cmux.sock" };
 
-	it("prefers a Tern PiP over cmux and Chromium inside a Tern pane", () => {
+	it("prefers a Tern PiP over cmux and Camoufox inside a Tern pane", () => {
 		expect(resolveBrowserKind({ action: "open" }, session(), cmuxEnv)).toEqual(TERN);
 	});
 
@@ -54,7 +54,7 @@ describe("resolveBrowserKind with Tern", () => {
 	});
 
 	it('skips Tern for app: "own" and the setting, falling through to cmux only for the setting', () => {
-		expect(resolveBrowserKind({ action: "open", app: "own" }, session(), cmuxEnv).kind).toBe("headless");
+		expect(resolveBrowserKind({ action: "open", app: "own" }, session(), cmuxEnv).kind).toBe("camoufox");
 		expect(resolveBrowserKind({ action: "open" }, session({ "browser.tern": false }), cmuxEnv).kind).toBe("cmux");
 	});
 
@@ -62,7 +62,7 @@ describe("resolveBrowserKind with Tern", () => {
 		const settings = session({ "browser.tern": false });
 		expect(resolveBrowserKind({ action: "open", target: "github" }, settings, cmuxEnv)).toEqual(TERN);
 		expect(resolveBrowserKind({ action: "open", target: "github", app: "own" }, settings, cmuxEnv).kind).toBe(
-			"headless",
+			"camoufox",
 		);
 	});
 
@@ -85,11 +85,11 @@ describe("resolveBrowserKind in a terminal another oms owns", () => {
 	const paneEnv = { ...TERN_ENV, CMUX_SOCKET_PATH: "/tmp/cmux.sock" };
 	const otherOwner = { [TERMINAL_OWNER_ENV]: String(process.pid + 1) };
 
-	it("opens managed Chromium instead of a Tern PiP or a cmux surface", () => {
-		expect(resolveBrowserKind({ action: "open" }, session(), { ...paneEnv, ...otherOwner }).kind).toBe("headless");
+	it("opens Camoufox instead of a Tern PiP or a cmux surface", () => {
+		expect(resolveBrowserKind({ action: "open" }, session(), { ...paneEnv, ...otherOwner }).kind).toBe("camoufox");
 		expect(
 			resolveBrowserKind({ action: "open" }, session(), { CMUX_SOCKET_PATH: "/tmp/cmux.sock", ...otherOwner }).kind,
-		).toBe("headless");
+		).toBe("camoufox");
 	});
 
 	it("still uses a configured relay or CDP URL, which come before Tern", () => {

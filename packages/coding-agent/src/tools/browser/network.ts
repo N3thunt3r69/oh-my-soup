@@ -163,6 +163,9 @@ interface HarSession {
 /** Persistent per-tab routing, request logging, HAR capture, and host allowlisting. */
 export class BrowserNetworkManager {
 	readonly #page: Page;
+	readonly #bidi: boolean;
+	/** BiDi does not release paused requests when a run turns interception off. */
+	#blocked?: Set<HTTPRequest>;
 	readonly #allowedDomains: string[];
 	readonly #routes: StoredRoute[] = [];
 	readonly #records: StoredRequest[] = [];
@@ -176,12 +179,15 @@ export class BrowserNetworkManager {
 
 	readonly #onRequest = async (request: HTTPRequest): Promise<void> => {
 		const record = this.#rememberRequest(request);
+		if (this.#bidi && request.interceptResolutionState().action === "none")
+			(this.#blocked ??= new Set()).add(request);
 		if (request.isNavigationRequest() && request.frame() === this.#page.mainFrame()) {
 			this.#pendingNavigations.add(request);
 		}
 		if (!this.hasPersistentInterception()) return;
+		const allowed = this.#isAllowed(request.url());
 		try {
-			if (!this.#isAllowed(request.url())) {
+			if (!allowed) {
 				record.failureText = "blocked by allowed_domains";
 				if (!request.isInterceptResolutionHandled()) await request.abort("blockedbyclient");
 				return;
@@ -208,7 +214,7 @@ export class BrowserNetworkManager {
 			await request.continue({}, ROUTE_INTERCEPT_PRIORITY);
 		} catch (error) {
 			if (!record.failureText) record.failureText = error instanceof Error ? error.message : String(error);
-			if (!request.isInterceptResolutionHandled()) {
+			if (allowed && !request.isInterceptResolutionHandled()) {
 				await request.continue({}, PASS_THROUGH_INTERCEPT_PRIORITY).catch(() => undefined);
 			}
 		}
@@ -227,6 +233,7 @@ export class BrowserNetworkManager {
 	};
 
 	readonly #onRequestFinished = (request: HTTPRequest): void => {
+		this.#blocked?.delete(request);
 		this.#pendingNavigations.delete(request);
 		const record = (request as RequestWithRecord)[REQUEST_RECORD];
 		if (!record) return;
@@ -234,6 +241,7 @@ export class BrowserNetworkManager {
 	};
 
 	readonly #onRequestFailed = (request: HTTPRequest): void => {
+		this.#blocked?.delete(request);
 		this.#pendingNavigations.delete(request);
 		const record = (request as RequestWithRecord)[REQUEST_RECORD];
 		if (!record) return;
@@ -243,6 +251,7 @@ export class BrowserNetworkManager {
 
 	constructor(page: Page, allowedDomains: readonly string[] = []) {
 		this.#page = page;
+		this.#bidi = page.browser().protocol === "webDriverBiDi";
 		this.#allowedDomains = normalizeAllowedDomains(allowedDomains);
 	}
 
@@ -266,6 +275,7 @@ export class BrowserNetworkManager {
 		this.#page.off("requestfinished", this.#onRequestFinished);
 		this.#page.off("requestfailed", this.#onRequestFailed);
 		this.#pendingNavigations.clear();
+		this.#blocked?.clear();
 		if (this.#interceptionEnabled && !this.#page.isClosed()) {
 			await this.#page.setRequestInterception(false).catch(() => undefined);
 		}
@@ -284,6 +294,14 @@ export class BrowserNetworkManager {
 
 	/** Restore the interception state after raw page interception used by one run. */
 	async restoreInterception(signal?: AbortSignal): Promise<void> {
+		if (this.#blocked) {
+			const decisions: Promise<void>[] = [];
+			for (const request of this.#blocked) {
+				if (request.interceptResolutionState().action !== "none") continue;
+				decisions.push(this.#isAllowed(request.url()) ? request.continue() : request.abort("blockedbyclient"));
+			}
+			await Promise.all(decisions);
+		}
 		await this.#setInterception(this.hasPersistentInterception(), signal, true);
 	}
 
@@ -291,6 +309,8 @@ export class BrowserNetworkManager {
 	async route(pattern: NetworkPattern, options: NetworkRouteOptions = {}, signal?: AbortSignal): Promise<void> {
 		validatePattern(pattern, "tab.route");
 		const normalized = normalizeRouteOptions(options);
+		if (this.#bidi && normalized.resourceType !== undefined)
+			throw new ToolError("Camoufox does not report CDP resource types; use a URL pattern without resourceType.");
 		this.#routes.push({
 			pattern,
 			urlPattern: typeof pattern === "string" ? globToRegExp(pattern) : new RegExp(pattern.source, pattern.flags),
@@ -332,6 +352,10 @@ export class BrowserNetworkManager {
 
 	/** Query the bounded request log. */
 	requests(options: NetworkRequestsOptions = {}): NetworkRequestRecord[] {
+		if (this.#bidi && options.type !== undefined)
+			throw new ToolError(
+				"Camoufox does not report CDP resource types; filter requests by URL, method or status instead.",
+			);
 		const limit = normalizeLimit(options.limit);
 		let records = this.#records.filter(record => matchesRequest(record, options));
 		if (limit !== undefined) records = records.slice(-limit);
@@ -403,16 +427,24 @@ export class BrowserNetworkManager {
 		const existing = tagged[REQUEST_RECORD];
 		if (existing) return existing;
 		const seq = this.#nextSeq++;
-		const postData = request.postData();
+		// Puppeteer's synchronous postData() and resourceType() are CDP-only. Do not fetch
+		// potentially large bodies to observe a request, or invent a size the browser didn't give.
+		const headers = request.headers();
+		const postData = this.#bidi ? undefined : request.postData();
+		const requestBody = this.#bidi
+			? (parseContentLength(headers) ?? (request.hasPostData() ? undefined : 0))
+			: postData === undefined
+				? 0
+				: Buffer.byteLength(postData);
 		const record: StoredRequest = {
 			id: `request-${seq}`,
 			seq,
 			ts: Date.now(),
 			method: request.method().toUpperCase(),
 			url: request.url(),
-			resourceType: request.resourceType(),
-			requestHeaders: request.headers(),
-			sizes: { requestBody: postData === undefined ? 0 : Buffer.byteLength(postData) },
+			resourceType: this.#bidi ? (request.isNavigationRequest() ? "document" : "other") : request.resourceType(),
+			requestHeaders: headers,
+			sizes: { requestBody },
 			request,
 		};
 		this.#records.push(record);

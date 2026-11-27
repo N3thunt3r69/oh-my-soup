@@ -33,9 +33,11 @@ import { stopSharedBrowserIfUnreachable } from "./shared-daemon";
 import {
 	acquireBrowser,
 	type BrowserHandle,
+	browserKey,
 	type BrowserKindTag,
 	type CmuxBrowserHandle,
 	holdBrowser,
+	launchCamoufoxTab,
 	type PuppeteerBrowserHandle,
 	releaseBrowser,
 	sharedTargetScopeOf,
@@ -153,6 +155,8 @@ export interface WorkerTabSession extends TabSessionBase<PuppeteerBrowserHandle>
 	workerExitNotice?: string;
 	/** The tab was opened with `insecure`; a replacement worker re-applies it. */
 	insecure?: boolean;
+	/** Original open options for a fresh engine when a Camoufox worker must be recycled. */
+	camoufoxInit?: Extract<WorkerInitPayload, { mode: "camoufox" }>;
 }
 
 export interface CmuxTabSession extends TabSessionBase<CmuxBrowserHandle> {
@@ -294,6 +298,8 @@ const WORKER_RESETS =
 	"Tab state set since it was opened was reset (tab.route routes, emulation and user agent, init scripts, element ids, the request log, HAR recording, run globals)";
 // What a worker recycle (`recycleTimedOutWorkerTab`) resets, for results that report one.
 const RECYCLE_RESETS = `${WORKER_RESETS}, any open dialog was dismissed, and any page still loading was stopped.`;
+const CAMOUFOX_RECYCLE_NOTE =
+	"oms started a fresh Camoufox browser on about:blank; the previous page and run state are gone.";
 // How to give a call that ran out of time a longer budget; nothing once it had the browser tool's maximum.
 function longerBudgetHint(timeoutMs: number): string {
 	if (timeoutMs >= TOOL_TIMEOUTS.browser.max * 1000) return "";
@@ -454,6 +460,10 @@ async function acquireTabImpl(
 	if (opts.signal?.aborted) {
 		throw new ToolAbortError("Browser tab open aborted");
 	}
+	if (browser.kind.kind === "camoufox") {
+		if (opts.target !== undefined) throw new ToolError("Camoufox owns its initial page; it cannot adopt a target.");
+		if (opts.downloadsPath !== undefined) throw new ToolError("Camoufox does not support a CDP download directory.");
+	}
 	killedTabs.delete(name);
 	// Temporary refCount hold so releasing an existing tab on the SAME browser
 	// below cannot drop it to refCount 0 and dispose the instance we are about
@@ -468,7 +478,11 @@ async function acquireTabImpl(
 		if (existing.backend === "webkit" && existing.ternTab.rendererFailure) {
 			throw existing.ternTab.rendererFailure;
 		}
-		if (existing.browser === browser && existing.state === "alive") {
+		if (
+			(existing.browser === browser ||
+				(browser.kind.kind === "camoufox" && browserKey(existing.browser.kind) === browserKey(browser.kind))) &&
+			existing.state === "alive"
+		) {
 			const requestedCmuxSurface = "client" in browser ? (opts.cmuxSurface ?? browser.surface) : undefined;
 			if (existing.backend === "cmux" && existing.cmuxAttachedSurface !== requestedCmuxSurface) {
 				holdBrowser(browser);
@@ -558,7 +572,7 @@ async function acquireTabImpl(
 						!(error instanceof RendererCrashedError && tabs.get(name) === existing && existing.state === "alive")
 					)
 						throw error;
-					note = RENDERER_RELOADED_NOTE;
+					note = existing.kindTag === "camoufox" ? CAMOUFOX_RECYCLE_NOTE : RENDERER_RELOADED_NOTE;
 					const navigationNote = await reuse();
 					if (navigationNote) note += `\n${navigationNote}`;
 				}
@@ -595,6 +609,18 @@ async function acquireTabImpl(
 			throw error;
 		}
 	}
+	let launchSignal: AbortSignal | undefined;
+	if ("launchPerTab" in browser) {
+		// Each tab generation owns a process, not a target in a shared browser. Reopening the
+		// same name above launches nothing; even simultaneous opens under different names isolate.
+		if (tempHold) await releaseBrowser(browser, { kill: false });
+		tempHold = false;
+		const remaining = Math.ceil(opts.timeoutMs - (performance.now() - startedAt));
+		if (remaining <= 0) throw new ToolError("Timed out before launching Camoufox for the tab");
+		const deadline = AbortSignal.timeout(remaining);
+		launchSignal = opts.signal ? AbortSignal.any([deadline, opts.signal]) : deadline;
+		browser = await launchCamoufoxTab(browser.kind, launchSignal);
+	}
 	let initPayload: WorkerInitPayload;
 	let worker: WorkerHandle;
 	try {
@@ -615,7 +641,7 @@ async function acquireTabImpl(
 	const initBudgetMs = opts.timeoutMs + GRACE_MS;
 	let info: ReadyInfo;
 	try {
-		info = await initializeTabWorker(worker, initPayload, initBudgetMs, startedAt);
+		info = await initializeTabWorker(worker, initPayload, initBudgetMs, startedAt, launchSignal);
 	} catch (error) {
 		// `BuildMessage`-class failures arrive asynchronously via the worker's `error` event,
 		// after `spawnTabWorker`'s synchronous try/catch has already returned. Fall back to
@@ -624,7 +650,7 @@ async function acquireTabImpl(
 		// A worker that died mid-init may have created a tab in headless Chromium,
 		// the relay, or a spawned Chrome — close exactly the reported target.
 		closeAbandonedWorkerPage(browser, worker);
-		if (worker.mode === "inline" || isReportedInitFailure(error)) {
+		if (launchSignal?.aborted || worker.mode === "inline" || isReportedInitFailure(error)) {
 			if (tempHold || browser.refCount === 0) await releaseBrowser(browser, { kill: false });
 			throw error;
 		}
@@ -638,9 +664,16 @@ async function acquireTabImpl(
 		logger.warn("Tab worker init failed; retrying with inline tab worker (no sync-loop guard)", {
 			error: error instanceof Error ? error.message : String(error),
 		});
-		worker = await spawnInlineWorker();
 		try {
-			info = await initializeTabWorker(worker, initPayload, initBudgetMs, startedAt);
+			if (browser.kind.kind === "camoufox") {
+				// Terminating a thread mid-handshake can strand Firefox's only BiDi session.
+				const kind = browser.kind;
+				await releaseBrowser(browser, { kill: false });
+				browser = await launchCamoufoxTab(kind, launchSignal);
+				initPayload = { ...initPayload, browserWSEndpoint: browser.wsEndpoint };
+			}
+			worker = await spawnInlineWorker();
+			info = await initializeTabWorker(worker, initPayload, initBudgetMs, startedAt, launchSignal);
 		} catch (inlineError) {
 			await worker.terminate().catch(() => undefined);
 			closeAbandonedWorkerPage(browser, worker);
@@ -688,6 +721,7 @@ async function acquireTabImpl(
 		frozen: false,
 		uploadDir: initPayload.uploadDir,
 		insecure: opts.insecure,
+		camoufoxInit: initPayload.mode === "camoufox" ? initPayload : undefined,
 	};
 	attachTabWorker(tab, worker);
 	tabs.set(name, tab);
@@ -704,9 +738,9 @@ async function acquireTabImpl(
  * Navigate a tab for an open, within what is left of the open's budget. A
  * page that outlasts it fails with goto's own report while the tab stays on
  * what loaded, instead of losing to the open's bare deadline. A tab this open
- * created (`created`) is kept for that timeout or a successfully recovered relay
- * detach: other navigation failures, or an open cancelled or past its deadline,
- * close it again so the failed open leaves nothing behind.
+ * created (`created`) is kept for that timeout on CDP or a successfully recovered relay
+ * detach. A failed open of a new Camoufox tab always tears down its dedicated engine.
+ * Other navigation failures and cancelled opens roll back the new tab on every engine.
  */
 async function navigateOpenedTab(
 	name: string,
@@ -734,7 +768,8 @@ async function navigateOpenedTab(
 		}
 		if (
 			created &&
-			(opts.signal?.aborted ||
+			(created.kindTag === "camoufox" ||
+				opts.signal?.aborted ||
 				!(error instanceof NavigationTimeoutError || error instanceof DebuggerReattachedError))
 		) {
 			await rollBackCreatedTab(name, created);
@@ -1291,7 +1326,7 @@ async function runInTabWithSnapshot(
 			// Bun throws `InvalidStateError` once the worker is gone, which can precede its exit event.
 			if (!(error instanceof DOMException && error.name === "InvalidStateError")) throw error;
 			throw new ToolError(
-				`Tab ${JSON.stringify(name)}'s worker exited before this call reached it; oms reattaches the tab to a new worker, so retry the call.`,
+				`Tab ${JSON.stringify(name)}'s worker exited before this call reached it; retry the call after worker recovery.`,
 			);
 		}
 		const hungReason = `Browser code execution hung past its ${opts.timeoutMs}ms budget`;
@@ -1313,7 +1348,9 @@ async function runInTabWithSnapshot(
 				result.displays.push({
 					type: "text",
 					text: reattached
-						? `Browser request interception could not be reset after this run; the tab was reattached to a new worker. ${RECYCLE_RESETS}`
+						? tab.kindTag === "camoufox"
+							? `Browser request interception could not be reset after this run. ${CAMOUFOX_RECYCLE_NOTE}`
+							: `Browser request interception could not be reset after this run; the tab was reattached to a new worker. ${RECYCLE_RESETS}`
 						: "Browser request interception could not be reset after this run; the tab was closed.",
 				});
 			}
@@ -1334,7 +1371,7 @@ async function runInTabWithSnapshot(
 				);
 				throw new RendererCrashedError(
 					reattached
-						? `${error.message}. The tab was reattached to a new worker and its page reloaded. ${RECYCLE_RESETS}`
+						? `${error.message}. ${tab.kindTag === "camoufox" ? CAMOUFOX_RECYCLE_NOTE : `The tab was reattached to a new worker and its page reloaded. ${RECYCLE_RESETS}`}`
 						: `${error.message}; the tab could not be reattached and was closed.`,
 				);
 			}
@@ -1423,7 +1460,7 @@ async function runInTabWithSnapshot(
 				if (runTimedOut) {
 					throw new ToolError(
 						reattached
-							? `${error.message}. oms reattached the tab to a new worker without reloading its page. ${RECYCLE_RESETS}${longerBudgetHint(opts.timeoutMs)}`
+							? `${error.message}. ${tab.kindTag === "camoufox" ? CAMOUFOX_RECYCLE_NOTE : `oms reattached the tab to a new worker without reloading its page. ${RECYCLE_RESETS}`}${longerBudgetHint(opts.timeoutMs)}`
 							: `${error.message}. The tab could not be reattached and was released; open it again with browser.open().${longerBudgetHint(opts.timeoutMs)}`,
 					);
 				}
@@ -1671,14 +1708,14 @@ async function releaseTabInner(tab: TabSession, name: string, opts: ReleaseTabOp
 	await tab.worker.terminate().catch(() => undefined);
 	// Decided after the worker is gone, so a close that joined meanwhile still closes the page by id below. A page
 	// kept open stays the user's: its staged uploads wait for the sweep like a borrowed page's.
-	const closesPage = tab.ownsPage && !opts.keepPage;
+	const closesPage = tab.ownsPage && (!opts.keepPage || tab.kindTag === "camoufox");
 	// oms closes the pages it owns, and with them goes the last reader of their staged uploads.
 	if (closesPage) await removeUploadStaging(tab.uploadDir);
 	// Close a live tab's owned page by id as well, which confirms it is gone: a worker's own
 	// close can fail and still report `closed` (its CDP socket broke), and the relay retracts a
 	// target whose debugger the user dismissed, so the worker cannot close it at all. A dead
 	// tab's page was closed by the teardown that killed it.
-	if (closesPage && wasAlive) {
+	if (closesPage && wasAlive && tab.kindTag !== "camoufox") {
 		try {
 			// `false` is "not confirmed closed" (the CDP session could not be
 			// created, or `Target.getTargets` failed) — the same unconfirmed
@@ -1740,7 +1777,9 @@ export async function releaseAllTabs(opts: ReleaseTabOptions = {}): Promise<numb
 }
 
 export async function dropHeadlessTabs(): Promise<void> {
-	const names = [...tabs.values()].filter(tab => tab.kindTag === "headless").map(tab => tab.name);
+	const names = [...tabs.values()]
+		.filter(tab => tab.kindTag === "headless" || tab.kindTag === "camoufox")
+		.map(tab => tab.name);
 	for (const name of names) await releaseTab(name);
 }
 
@@ -1788,7 +1827,7 @@ function isSettleManaged(tab: TabSession): boolean {
 }
 
 /**
- * Tabs idle-close may reap: every settle-managed tab plus Tern tabs (live,
+ * Tabs idle-close may reap: every settle-managed tab plus Camoufox and Tern tabs (live,
  * visible pages never frozen, but closed when abandoned like headless tabs;
  * an adopted user block is released, not closed) and WebKit tabs (never
  * frozen either: the host draws nothing unless asked; its process exits with
@@ -1797,7 +1836,9 @@ function isSettleManaged(tab: TabSession): boolean {
 function isIdleManaged(tab: TabSession): boolean {
 	return (
 		isSettleManaged(tab) ||
-		((tab.backend === "tern" || tab.backend === "webkit") && tab.state === "alive" && !tab.persist)
+		((tab.kindTag === "camoufox" || tab.backend === "tern" || tab.backend === "webkit") &&
+			tab.state === "alive" &&
+			!tab.persist)
 	);
 }
 
@@ -2127,27 +2168,22 @@ function sweepClosedTabUploads(): void {
 }
 
 async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTabOptions): Promise<WorkerInitPayload> {
-	const safeDir = getPuppeteerDir();
-	const uploadDir = newUploadStagingDir();
 	const browserWSEndpoint = browser.wsEndpoint;
-	if (browser.kind.kind === "headless") {
-		return {
-			mode: "headless",
-			browserWSEndpoint,
-			safeDir,
-			uploadDir,
-			// Visible launches still need an OMS-owned page, stealth setup, and
-			// independent lifecycle; only their fixed device emulation is disabled.
-			emulateViewport: browser.kind.headless,
-			viewport: opts.viewport,
-			dialogs: opts.dialogs,
-			allowedDomains: opts.allowedDomains,
-			initScripts: opts.initScripts,
-			downloadsPath: opts.downloadsPath,
-			userAgent: opts.userAgent,
-			insecure: opts.insecure,
-		};
-	}
+	const common = {
+		safeDir: getPuppeteerDir(),
+		uploadDir: newUploadStagingDir(),
+		viewport: opts.viewport,
+		dialogs: opts.dialogs,
+		allowedDomains: opts.allowedDomains,
+		initScripts: opts.initScripts,
+		downloadsPath: opts.downloadsPath,
+		userAgent: opts.userAgent,
+		insecure: opts.insecure,
+	};
+	if (browser.kind.kind === "camoufox")
+		return { ...common, mode: "camoufox", browserWSEndpoint, insecure: browser.kind.insecure ?? opts.insecure };
+	if (browser.kind.kind === "headless")
+		return { ...common, mode: "headless", browserWSEndpoint, emulateViewport: browser.kind.headless };
 
 	const userDriven = browser.kind.kind === "connected" || browser.kind.kind === "relay";
 	let page: AttachPage;
@@ -2171,19 +2207,11 @@ async function buildInitPayload(browser: PuppeteerBrowserHandle, opts: AcquireTa
 		page = { kind: "borrowed", targetId: await targetIdForPage(picked) };
 	}
 	return {
+		...common,
 		mode: "attach",
 		browserWSEndpoint:
 			page.kind === "create" ? browserWSEndpoint : adoptEndpoint(browserWSEndpoint, browser, page.targetId),
-		safeDir,
-		uploadDir,
 		page,
-		viewport: opts.viewport,
-		dialogs: opts.dialogs,
-		allowedDomains: opts.allowedDomains,
-		initScripts: opts.initScripts,
-		downloadsPath: opts.downloadsPath,
-		userAgent: opts.userAgent,
-		insecure: opts.insecure,
 		userDriven,
 		relay: browser.kind.kind === "relay",
 	};
@@ -2342,7 +2370,9 @@ function attachTabWorker(tab: WorkerTabSession, worker: WorkerHandle): void {
 		};
 		const reason = looping
 			? `${exited} again right after being replaced; tab closed`
-			: `${exited}; the tab is being reattached to a new worker on the same page. ${WORKER_RESETS}.`;
+			: tab.kindTag === "camoufox"
+				? `${exited}; a new Camoufox browser is being started on about:blank.`
+				: `${exited}; the tab is being reattached to a new worker on the same page. ${WORKER_RESETS}.`;
 		const error = postmortem.markExpectedCleanupError(new ToolError(reason));
 		// Host tool calls the dead run started would otherwise keep running, and reply to a replacement worker.
 		const idle = tab.pending.size === 0;
@@ -2362,7 +2392,7 @@ function attachTabWorker(tab: WorkerTabSession, worker: WorkerHandle): void {
 			.then(reattached => {
 				// No run was in flight to report the reset, so the next call on the tab does.
 				if (reattached && idle) {
-					tab.workerExitNotice = `${exited} since the last call; oms reattached the tab to a new worker on the same page, without reloading it. ${WORKER_RESETS}.`;
+					tab.workerExitNotice = `${exited} since the last call; ${tab.kindTag === "camoufox" ? CAMOUFOX_RECYCLE_NOTE : `oms reattached the tab to a new worker on the same page, without reloading it. ${WORKER_RESETS}.`}`;
 				}
 				return reattached;
 			})
@@ -2385,23 +2415,40 @@ async function recycleTimedOutWorkerTab(
 	// Same deadline carry-over as acquireTabImpl: the inline-fallback retry
 	// must not restart the recycle's init budget.
 	const startedAt = performance.now();
-	const browserWSEndpoint = tab.browser.wsEndpoint;
-	const payload: WorkerInitPayload = {
-		mode: "attach",
-		browserWSEndpoint: adoptEndpoint(browserWSEndpoint, tab.browser, tab.targetId),
-		safeDir: getPuppeteerDir(),
-		uploadDir: tab.uploadDir,
-		page: { kind: tab.ownsPage ? "owned" : "borrowed", targetId: tab.targetId },
-		dialogs: tab.dialogPolicy,
-		allowedDomains: tab.allowedDomains,
-		// The override's CDP session died with the old worker.
-		insecure: tab.insecure,
-		// Unblock a wedged page (open JS dialog, hung navigation) before adopting it —
-		// otherwise init stalls, times out, and the tab gets force-killed.
-		recover: opts.recover ?? true,
-		userDriven: tab.kindTag === "connected" || tab.kindTag === "relay",
-		relay: tab.kindTag === "relay",
-	};
+	let payload: WorkerInitPayload;
+	if (tab.browser.kind.kind === "camoufox") {
+		if (!tab.camoufoxInit) throw new ToolError("Missing Camoufox tab launch options");
+		const deadline = AbortSignal.timeout(Math.max(1, timeoutMs));
+		const fresh = await launchCamoufoxTab(
+			tab.browser.kind,
+			opts.signal ? AbortSignal.any([deadline, opts.signal]) : deadline,
+		);
+		if (tab.state === "dead" || tabs.get(tab.name) !== tab) {
+			await releaseBrowser(fresh, { kill: false });
+			return false;
+		}
+		const previous = tab.browser;
+		holdBrowser(fresh);
+		tab.browser = fresh;
+		payload = { ...tab.camoufoxInit, browserWSEndpoint: fresh.wsEndpoint };
+		await releaseBrowser(previous, { kill: false });
+	} else {
+		payload = {
+			mode: "attach",
+			browserWSEndpoint: adoptEndpoint(tab.browser.wsEndpoint, tab.browser, tab.targetId),
+			safeDir: getPuppeteerDir(),
+			uploadDir: tab.uploadDir,
+			page: { kind: tab.ownsPage ? "owned" : "borrowed", targetId: tab.targetId },
+			dialogs: tab.dialogPolicy,
+			allowedDomains: tab.allowedDomains,
+			// The override's CDP session died with the old worker.
+			insecure: tab.insecure,
+			// Unblock a wedged page (open JS dialog, hung navigation) before adopting it.
+			recover: opts.recover ?? true,
+			userDriven: tab.kindTag === "connected" || tab.kindTag === "relay",
+			relay: tab.kindTag === "relay",
+		};
+	}
 	// A release can land while the new worker starts: it tore down the worker it saw, so a
 	// replacement published after it would drive a closed tab.
 	const publish = async (replacement: WorkerHandle, info: ReadyInfo): Promise<boolean> => {
@@ -2411,6 +2458,7 @@ async function recycleTimedOutWorkerTab(
 		}
 		tab.worker = replacement;
 		tab.info = info;
+		tab.targetId = info.targetId;
 		tab.state = "alive";
 		attachTabWorker(tab, replacement);
 		return true;
@@ -2420,7 +2468,7 @@ async function recycleTimedOutWorkerTab(
 		return await publish(worker, await initializeTabWorker(worker, payload, timeoutMs, startedAt, opts.signal));
 	} catch (error) {
 		await worker.terminate().catch(() => undefined);
-		if (opts.signal?.aborted) throw error;
+		if (opts.signal?.aborted || payload.mode === "camoufox") throw error;
 		// The page crashed again as this attach brought it back; a second attach would only revive it once more.
 		if (error instanceof RendererCrashedError) throw error;
 		// The recycle's budget is exhausted: the run caller already timed out, so a
@@ -2499,7 +2547,7 @@ async function forceKillTabTeardown(tab: WorkerTabSession): Promise<void> {
 	await tab.worker.terminate().catch(() => undefined);
 	if (tab.ownsPage) await removeUploadStaging(tab.uploadDir);
 	let targetClosed = true;
-	if (tab.ownsPage) {
+	if (tab.ownsPage && tab.kindTag !== "camoufox") {
 		targetClosed = await waitForTabCleanup(
 			tab,
 			DEFAULT_TAB_CLOSE_TIMEOUT_MS,

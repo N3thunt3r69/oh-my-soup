@@ -244,7 +244,7 @@ oms completions fish > ~/.config/fish/completions/oms.fish
 | Memory and skills | `checkpoint`, `rewind`, `retain`, `recall`, `reflect`, `memory_edit`, `learn`, `manage_skill` |
 | Web and media | `web_search`, `github` |
 
-Hidden tools `think`, `yield`, and `goal` are available without appearing in the catalog. The eval kernels also expose the `browser` (Chromium, CDP-attached apps, or your own Chrome via the relay) and `computer` (windows, screenshots, native input, AX tree, clipboard) namespaces, and the custom tools `generate_image` and `tts`.
+Hidden tools `think`, `yield`, and `goal` are available without appearing in the catalog. The eval kernels also expose [`browser`](docs/tools/browser.md) (Camoufox by default; optional Chromium, WebKit, CDP, or your own Chrome through the relay), `computer` (windows, screenshots, native input, AX tree, clipboard), and the custom tools `generate_image` and `tts`.
 
 Setting-gated, off by default: `github`, `security_scan`, `generate_image`, `tts`, `checkpoint`, `rewind`, and the memory tools (`retain`/`recall`/`reflect`/`memory_edit`, per `memory.backend`). `ssh` and `objdump` appear when their executables resolve.
 

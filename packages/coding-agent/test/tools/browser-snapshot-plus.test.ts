@@ -15,8 +15,6 @@ function createHost() {
 		getSessionFile: () => null,
 		getSessionSpawns: () => "*",
 		settings: Settings.isolated({
-			// Managed Chromium, whether or not oms's WebKit engine is installed on this machine.
-			"browser.webkit": false,
 			"browser.enabled": true,
 			"browser.headless": true,
 			"browser.cmux": false,
@@ -55,7 +53,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser snapshot and readable parity", () 
 				<a href="/help">Help center</a>${filler}
 			</main>
 		</body></html>`;
-		await invoke({ action: "open", name, url: `data:text/html,${encodeURIComponent(html)}` });
+		await invoke({ action: "open", app: "chromium", name, url: `data:text/html,${encodeURIComponent(html)}` });
 		try {
 			const interactive = valueFrom<string>(
 				await invoke({
@@ -163,7 +161,7 @@ describe.skipIf(!CHROMIUM_AVAILABLE)("browser snapshot and readable parity", () 
 			<button>Sign in</button>
 			<textarea id="notes" aria-label="Notes"></textarea>
 		</form></body></html>`;
-		await invoke({ action: "open", name, url: `data:text/html,${encodeURIComponent(html)}` });
+		await invoke({ action: "open", app: "chromium", name, url: `data:text/html,${encodeURIComponent(html)}` });
 		try {
 			await invoke({
 				action: "run",
@@ -302,7 +300,12 @@ await tab.evaluate((s, p, l) => {
 		const xhtml = `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Sign in</title></head><body><form>
 			<label>Password <input id="pw" type="password"/></label>
 		</form></body></html>`;
-		await invoke({ action: "open", name, url: `data:application/xhtml+xml,${encodeURIComponent(xhtml)}` });
+		await invoke({
+			action: "open",
+			app: "chromium",
+			name,
+			url: `data:application/xhtml+xml,${encodeURIComponent(xhtml)}`,
+		});
 		try {
 			await invoke({ action: "run", name, code: `await tab.fill("#pw", ${JSON.stringify(secret)});` });
 			const snapshot = valueFrom<string>(
