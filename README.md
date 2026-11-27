@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/pickpocket/oh-my-soup/blob/main/assets/hero.webp?raw=true" alt="Oh My Soup">
+  <img src="https://github.com/Oh-My-Soup/oh-my-soup/blob/main/assets/hero.webp?raw=true" alt="Oh My Soup">
 </p>
 
 <h1 align="center">Oh My Soup</h1>
@@ -13,18 +13,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pickpocket/oh-my-soup/releases/latest"><img src="https://img.shields.io/github/v/release/pickpocket/oh-my-soup?style=flat&colorA=222222&colorB=CB3837" alt="Latest release"></a>
-  <a href="https://github.com/pickpocket/oh-my-soup/actions"><img src="https://img.shields.io/github/actions/workflow/status/pickpocket/oh-my-soup/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
-  <a href="https://github.com/pickpocket/oh-my-soup/blob/main/LICENSE"><img src="https://img.shields.io/github/license/pickpocket/oh-my-soup?style=flat&colorA=222222&colorB=58A6FF" alt="License"></a>
-  <a href="https://github.com/pickpocket/oh-my-soup/blob/main/packages/coding-agent/CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-keep-E05735?style=flat&colorA=222222" alt="Changelog"></a>
+  <a href="https://github.com/Oh-My-Soup/oh-my-soup/releases/latest"><img src="https://img.shields.io/github/v/release/Oh-My-Soup/oh-my-soup?style=flat&colorA=222222&colorB=CB3837" alt="Latest release"></a>
+  <a href="https://github.com/Oh-My-Soup/oh-my-soup/actions"><img src="https://img.shields.io/github/actions/workflow/status/Oh-My-Soup/oh-my-soup/ci.yml?style=flat&colorA=222222&colorB=3FB950" alt="CI"></a>
+  <a href="https://github.com/Oh-My-Soup/oh-my-soup/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Oh-My-Soup/oh-my-soup?style=flat&colorA=222222&colorB=58A6FF" alt="License"></a>
+  <a href="https://github.com/Oh-My-Soup/oh-my-soup/blob/main/packages/coding-agent/CHANGELOG.md"><img src="https://img.shields.io/badge/changelog-keep-E05735?style=flat&colorA=222222" alt="Changelog"></a>
   <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&colorA=222222&logo=typescript&logoColor=white" alt="TypeScript"></a>
   <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-DEA584?style=flat&colorA=222222&logo=rust&logoColor=white" alt="Rust"></a>
   <a href="https://bun.sh"><img src="https://img.shields.io/badge/runtime-Bun-f472b6?style=flat&colorA=222222" alt="Bun"></a>
   <a href="https://discord.gg/Q8CnpEgmgz"><img src="https://img.shields.io/badge/Discord-5865F2?style=flat&colorA=222222&logo=discord&logoColor=white" alt="Discord"></a>
-</p>
-
-<p align="center">
-  Fork of <a href="https://github.com/can1357/oh-my-pi">Oh My Pi</a> by <a href="https://github.com/can1357">@can1357</a> · built on <a href="https://github.com/badlogic/pi-mono">Pi</a> by <a href="https://github.com/mariozechner">@mariozechner</a>
 </p>
 
 The most capable agent surface that ships. Continuously tuned by real-world use — complete out of the box, open all the way down.
@@ -33,12 +29,24 @@ The most capable agent surface that ships. Continuously tuned by real-world use 
 
 It exists because most agent harnesses stop at "model + bash". The model here gets the tools your IDE has: rename through the language server and every callsite moves; attach `lldb` to a segfaulting binary and step to the bad pointer; open a PR as if it were a directory. You drive it from the terminal, embed it in Node, or wire it into an editor over ACP.
 
-> [!NOTE]
-> Oh My Soup tracks [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi) closely: `main` is upstream `main` plus the fork's own commits, re-applied after every sync. Everything below under [What this fork adds](#what-this-fork-adds) is what you get here and not upstream; everything else is shared. Changes that belong upstream should go to upstream.
+<p align="center">
+  <img src="assets/screenshots/01-agent-loop.webp" width="49%" alt="One oms turn: it reads src/http/retry.ts, shows an edit diff adding parseRetryAfter, runs bun test (8 pass, 0 fail) and summarizes the fix.">
+  <img src="assets/screenshots/02-subagents.webp" width="49%" alt="oms task card fanning a release audit out to four subagents; one has reported a blocker while three are still running.">
+</p>
 
-## What this fork adds
+<details>
+<summary>More screenshots: debugger, ask forms, model hub</summary>
+<br>
+<p align="center">
+  <img src="assets/screenshots/03-debugger.webp" width="32%" alt="oms launches a crashing C binary under gdb, stops on the segfault in frame_checksum, evaluates the frame and explains the missing bounds check.">
+  <img src="assets/screenshots/04-ask-form.webp" width="32%" alt="oms ask form in the terminal: radio options with the recommended answer preselected, a number field and checkboxes.">
+  <img src="assets/screenshots/05-model-hub.webp" width="32%" alt="oms /model hub listing providers and models with reasoning, context window and price.">
+</p>
+</details>
 
-Six extra built-in tools, a persistent terminal service, scheduled prompts, durable issue tracking and notes, and a binaries-only release pipeline. Each item names the command, tool, or setting it ships as, so you can check it against `/help`, `read xd://`, or `oms --help`.
+## Highlights
+
+Reverse-engineering tools, remote hosts, a persistent terminal service, scheduled prompts, durable issue tracking and notes, and a binaries-only release pipeline. Each item names the command, tool, or setting it ships as, so you can check it against `/help`, `read xd://`, or `oms --help`. The full feature list is under [Features](#features).
 
 ### Reverse engineering and binaries
 
@@ -119,13 +127,13 @@ Browser-backed search engines (Google, Yandex, Startpage, DuckDuckGo, Ecosia, Mo
 **macOS / Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pickpocket/oh-my-soup/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/main/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/pickpocket/oh-my-soup/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/main/scripts/install.ps1 | iex
 ```
 
 **Homebrew**
@@ -137,24 +145,24 @@ brew install pickpocket/tap/oms
 **Pinned versions (mise)**
 
 ```sh
-mise use -g github:pickpocket/oh-my-soup
+mise use -g github:Oh-My-Soup/oh-my-soup
 ```
 
 **Nix**
 
 ```sh
 # Run without installing
-nix run github:pickpocket/oh-my-soup
+nix run github:Oh-My-Soup/oh-my-soup
 
 # Or install into the active profile (Nix < 2.30: `nix profile install`)
-nix profile add github:pickpocket/oh-my-soup
+nix profile add github:Oh-My-Soup/oh-my-soup
 ```
 
 Flake consumers can use `packages.<system>.oms`, `overlays.default`, `nixosModules.default`, or `homeManagerModules.default` on `x86_64-linux`, `aarch64-linux`, `x86_64-darwin`, and `aarch64-darwin`. The Nix package builds the Rust addon and the CLI from source. A Home Manager configuration can install OMS and own its settings declaratively:
 
 ```nix
 {
-  inputs.oms.url = "github:pickpocket/oh-my-soup";
+  inputs.oms.url = "github:Oh-My-Soup/oh-my-soup";
 
   # In your Home Manager module:
   imports = [ inputs.oms.homeManagerModules.default ];
@@ -165,7 +173,7 @@ Flake consumers can use `packages.<system>.oms`, `overlays.default`, `nixosModul
 }
 ```
 
-The installers, Homebrew, and mise download the same self-contained binary from the [GitHub release](https://github.com/pickpocket/oh-my-soup/releases/latest) for macOS, Linux (glibc and musl), and Windows, x64 and arm64. On Windows x64 the installer tries the AVX2 build first and falls back to the baseline build when the CPU cannot run it. There is no npm package for this fork; `bun install -g` / `npm install -g` are not install paths here.
+The installers, Homebrew, and mise download the same self-contained binary from the [GitHub release](https://github.com/Oh-My-Soup/oh-my-soup/releases/latest) for macOS, Linux (glibc and musl), and Windows, x64 and arm64. On Windows x64 the installer tries the AVX2 build first and falls back to the baseline build when the CPU cannot run it. There is no npm package for this fork; `bun install -g` / `npm install -g` are not install paths here.
 
 The installers check SHA-256 before installation. Pin a release with `--ref v<version>` (PowerShell: `-Ref v<version>`).
 
@@ -202,8 +210,6 @@ oms completions fish > ~/.config/fish/completions/oms.fish
 
 ## Features
 
-Shared with upstream; listed so the fork README stands on its own.
-
 - **In-process tools.** ripgrep, glob, find, and the bash 5.3 engine with in-process command-line utilities (coreutils, findutils, sed, jq, ripgrep-backed grep, fd, diff, moreutils, process control) are linked into the binary. No fork/exec per call, no missing binaries on Windows.
 - **Hashline edits.** The model anchors edits to content hashes instead of retyping lines. Stale anchors reject the patch before it corrupts anything. On the [edit benchmark](https://blog.can.ac/2026/02/12/the-harness-problem/), this format took Grok Code Fast 1 from 6.7% to 68.3% pass rate.
 - **LSP on every write.** Renames go through `workspace/willRenameFiles`, so re-exports and barrel files update before the file moves. Diagnostics, references, and code actions are first-class tool calls.
@@ -225,20 +231,20 @@ Shared with upstream; listed so the fork README stands on its own.
 
 ## Tools
 
-36 built-in tools share one namespace; the fork's six are marked. Pin the active set with `--tools read,edit,bash,...`. With `tools.xdev` on (the default), rarely used tools mount as `xd://` devices: `read xd://` lists them, `read xd://<tool>` shows docs and schema, `write xd://<tool>` runs one.
+36 built-in tools share one namespace. Pin the active set with `--tools read,edit,bash,...`. With `tools.xdev` on (the default), rarely used tools mount as `xd://` devices: `read xd://` lists them, `read xd://<tool>` shows docs and schema, `write xd://<tool>` runs one.
 
 | Group | Tools |
 | --- | --- |
 | Files and search | `read` (files, dirs, archives, SQLite, PDFs, notebooks, URLs, `ssh://`, internal schemes), `write`, `edit`, `ast_edit`, `ast_grep`, `grep`, `glob`, `find` |
-| Runtime | `bash` (persistent sessions, PTY, background jobs, SSH targets), `eval` (persistent Python + JS kernels with tool re-entry), `ssh` ★ |
+| Runtime | `bash` (persistent sessions, PTY, background jobs, SSH targets), `eval` (persistent Python + JS kernels with tool re-entry), `ssh` |
 | Code intelligence | `lsp`, `debug`, `security_scan`, `ida` |
-| Binaries ★ | `disasm`, `frida`, `objdump` |
+| Binaries | `disasm`, `frida`, `objdump` |
 | Coordination | `task`, `wait`, `todo`, `ask`, `new_context`, `context_notes` |
-| Durable state | `beads` ★, `notes` ★ |
+| Durable state | `beads`, `notes` |
 | Memory and skills | `checkpoint`, `rewind`, `retain`, `recall`, `reflect`, `memory_edit`, `learn`, `manage_skill` |
 | Web and media | `web_search`, `github` |
 
-★ fork-only. Hidden tools `think`, `yield`, and `goal` are available without appearing in the catalog. The eval kernels also expose the `browser` (Chromium, CDP-attached apps, or your own Chrome via the relay) and `computer` (windows, screenshots, native input, AX tree, clipboard) namespaces, and the custom tools `generate_image` and `tts`.
+Hidden tools `think`, `yield`, and `goal` are available without appearing in the catalog. The eval kernels also expose the `browser` (Chromium, CDP-attached apps, or your own Chrome via the relay) and `computer` (windows, screenshots, native input, AX tree, clipboard) namespaces, and the custom tools `generate_image` and `tts`.
 
 Setting-gated, off by default: `github`, `security_scan`, `generate_image`, `tts`, `checkpoint`, `rewind`, and the memory tools (`retain`/`recall`/`reflect`/`memory_edit`, per `memory.backend`). `ssh` and `objdump` appear when their executables resolve.
 
@@ -378,7 +384,7 @@ const { session } = await createAgentSession({
 await session.prompt("list .ts files");
 ```
 
-![oms TUI showing a multi-select field of an ask form.](assets/ask.webp)
+![oms ask form in the terminal: radio options with the recommended answer preselected, a number field and checkboxes.](assets/screenshots/04-ask-form.webp)
 
 ## Slow first launch on Windows
 
@@ -426,6 +432,8 @@ bun dev       # run the CLI from source
 | `bash crates/pi-edit/fuzz/run.sh smoke 50` | Regenerate fixture-based edit seeds, sample staging success, and run both coverage-guided fuzz targets |
 
 Nix users get the pinned toolchains and native build dependencies with `nix develop`; `bun run gen:nix` regenerates `nix/bun.nix` after dependency changes.
+
+The `relay/` submodule holds oms-relay, the collab relay server and browser client. It is private to the Oh My Soup organization: a normal clone skips it, and everything else builds and tests without it. Org members fetch and build it with `bun run relay:init` and `bun run relay:build`.
 
 Edit fuzzing requires `cargo-fuzz`, the repo-pinned nightly from `rust-toolchain.toml` with `rust-src` (`rustup component add rust-src --toolchain <channel>`), and a C++ compiler. On Windows, use Git Bash and add Visual Studio's C++ AddressSanitizer runtime directory to `PATH`. Always invoke the script through `bash`; `bash crates/pi-edit/fuzz/run.sh help` lists every command: `fuzz hashline_semantic 600` (or `hashline_stream`) runs a bounded campaign, `sample semantic --trials 3 --cases 300 --seed 1` reports the staging-success rate, `reduce semantic <artifact>` shrinks a failure into a runnable `.fixture.json`, and `keep semantic <artifact>.min` retains it for replay and promotion into `tests/fixtures/hashline/`.
 
@@ -508,7 +516,7 @@ Platforms for the native addon: `linux-x64`, `linux-arm64`, `darwin-x64`, `darwi
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Changes that belong upstream are better sent to [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi); this fork merges from it.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
@@ -522,13 +530,18 @@ Each shipped component carries its own `THIRD-PARTY-NOTICES.txt`: the CLI
 
 © 2025 Mario Zechner<br>
 © 2025-2026 Can Bölük<br>
-© 2026 [Stencil Labs, Inc.](https://stencil.so)
+© 2026 [Stencil Labs, Inc.](https://stencil.so)<br>
+© 2026 Oh My Soup
+
+## Acknowledgments
+
+oms grew out of [Oh My Pi](https://github.com/can1357/oh-my-pi) by [@can1357](https://github.com/can1357), which is built on [Pi](https://github.com/badlogic/pi-mono) by [@mariozechner](https://github.com/mariozechner). Their work is the foundation this project stands on.
 
 _made for terminals that stay open_
 
-- [Oh My Soup](https://github.com/pickpocket/oh-my-soup)
-- [Upstream (Oh My Pi)](https://github.com/can1357/oh-my-pi)
-- [Changelog](https://github.com/pickpocket/oh-my-soup/blob/main/packages/coding-agent/CHANGELOG.md)
-- [Releases](https://github.com/pickpocket/oh-my-soup/releases)
+- [Oh My Soup](https://github.com/Oh-My-Soup/oh-my-soup)
+- [Oh My Pi](https://github.com/can1357/oh-my-pi)
+- [Changelog](https://github.com/Oh-My-Soup/oh-my-soup/blob/main/packages/coding-agent/CHANGELOG.md)
+- [Releases](https://github.com/Oh-My-Soup/oh-my-soup/releases)
 - [Discord](https://discord.gg/Q8CnpEgmgz)
-- [MIT](https://github.com/pickpocket/oh-my-soup/blob/main/LICENSE)
+- [MIT](https://github.com/Oh-My-Soup/oh-my-soup/blob/main/LICENSE)
