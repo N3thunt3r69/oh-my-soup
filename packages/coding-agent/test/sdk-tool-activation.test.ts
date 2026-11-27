@@ -469,9 +469,12 @@ describe("createAgentSession defaultInactive tool activation", () => {
 					{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } },
 					{ type: "message_stop" },
 				];
-				return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), {
-					headers: { "content-type": "text/event-stream" },
-				});
+				return new Response(
+					events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+					{
+						headers: { "content-type": "text/event-stream" },
+					},
+				);
 			},
 		});
 		registryAuthStorage.keys.setRuntime("anthropic", "test-key");

@@ -105,7 +105,9 @@ describe("createTools", () => {
 			settings: createSettingsWithOverrides({ externalThinking: true, "tools.xdev": false }),
 			getActiveModel: () => model,
 		});
-		expect((await createTools(session, names ? [...names] : undefined)).map(tool => tool.name)).not.toContain("think");
+		expect((await createTools(session, names ? [...names] : undefined)).map(tool => tool.name)).not.toContain(
+			"think",
+		);
 		expect(supportsExternalThinking(model)).toBe(false);
 	});
 
