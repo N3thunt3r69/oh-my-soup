@@ -4,7 +4,7 @@
 
 ### Added
 
-- Added Zerobounds usage reporting for account and optional API-key token windows, plus generic support for providers that disable reasoning with JSON boolean `reasoning_effort: false`.
+- Added Zerobounds usage reporting for account and optional API-key token windows, plus generic support for providers that disable reasoning with JSON boolean `reasoning_effort: false` ([#15](https://github.com/Oh-My-Soup/oh-my-soup/pull/15) by [@N3thunt3r69](https://github.com/N3thunt3r69)).
 
 ## [18.20.3] - 2026-11-16
 
