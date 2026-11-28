@@ -10,7 +10,7 @@ set -e
 #
 # Installs the prebuilt single-file binary and its local LLVM objdump dependency.
 
-REPO="pickpocket/oh-my-soup"
+REPO="Oh-My-Soup/oh-my-soup"
 INSTALL_DIR="${OMS_INSTALL_DIR:-${PI_INSTALL_DIR:-$HOME/.local/bin}}"
 
 REF=""

@@ -416,7 +416,7 @@ function Install-Oms {
     $ErrorActionPreference = 'Stop'
     $Stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-    $Repo = 'pickpocket/oh-my-soup'
+    $Repo = 'Oh-My-Soup/oh-my-soup'
     # PROCESSOR_ARCHITEW6432 identifies the native machine when this installer
     # runs under x64 emulation on Windows ARM64. Native ARM64 processes report
     # ARM64 through PROCESSOR_ARCHITECTURE instead.
