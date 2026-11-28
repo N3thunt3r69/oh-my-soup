@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [18.20.10] - 2026-11-28
+
 ### Added
 
 - Added Zerobounds as a built-in provider with API-key login, authenticated live model discovery, a rolling `latest` alias, published context/output limits, and `low`/`high`/`max` reasoning controls ([#15](https://github.com/Oh-My-Soup/oh-my-soup/pull/15) by [@N3thunt3r69](https://github.com/N3thunt3r69)).
