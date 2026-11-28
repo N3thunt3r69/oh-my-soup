@@ -1,0 +1,20 @@
+// Zerobounds publishes its live roster and per-model limits through /models.
+// `latest` is synthesized at runtime from the single row marked as default so
+// it keeps the default model's metadata while requests retain the rolling id.
+provider "zerobounds" {
+	default-model "latest"
+	env "ZEROBOUNDS_API_KEY"
+	dynamic-models-authoritative #true
+	skip-cross-provider-reference-fills #true
+	// Deliberately no `discovery` node: the endpoint requires a user key and its
+	// rolling default must not be frozen into the generated catalog.
+
+	supports-developer-role #false
+	supports-store #false
+	max-tokens-field "max_tokens"
+	clamp-output-to-model-max #true
+	thinking-mode "effort"
+	supports-reasoning-effort #true
+	reasoning-disable-mode "false-effort"
+	reasoning-content-field "reasoning_content"
+}

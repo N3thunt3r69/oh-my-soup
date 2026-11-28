@@ -97,4 +97,5 @@ export type KnownProvider =
 	| "yolo-auto"
 	| "zai"
 	| "zenmux"
+	| "zerobounds"
 	| "zhipu-coding-plan";

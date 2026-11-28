@@ -1,0 +1,11 @@
+auth "zerobounds" {
+	name "Zerobounds"
+	env "ZEROBOUNDS_API_KEY"
+	login "api-key" {
+		auth-url "https://chat.zerobounds.org/"
+		instructions "Create or copy an API key from Zerobounds"
+		prompt "Paste your Zerobounds API key" placeholder="zbt_..."
+		normalize "strip-bearer"
+		validate "models-endpoint" label="Zerobounds" url="https://chat.zerobounds.org/api/v1/usage"
+	}
+}

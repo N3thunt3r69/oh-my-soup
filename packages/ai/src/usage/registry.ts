@@ -21,6 +21,7 @@ import { syntheticUsageProvider } from "./synthetic";
 import { umansUsageProvider } from "./umans";
 import { xaiOauthRankingStrategy, xaiOauthUsageProvider } from "./xai-oauth";
 import { zaiRankingStrategy, zaiUsageProvider } from "./zai";
+import { zeroboundsUsageProvider } from "./zerobounds";
 
 /** Resolves the usage-based ranking strategy for a provider. */
 export type RankingStrategyResolver = (provider: Provider) => CredentialRankingStrategy | undefined;
@@ -49,6 +50,7 @@ export const DEFAULT_USAGE_PROVIDERS: readonly UsageProvider[] = [
 	devinUsageProvider,
 	charmHyperUsageProvider,
 	commandCodeUsageProvider,
+	zeroboundsUsageProvider,
 ];
 
 const DEFAULT_USAGE_PROVIDER_MAP = new Map<Provider, UsageProvider>(

@@ -108,6 +108,7 @@ export type AuthProviderId =
 	| "zai"
 	| "zai-coding-plan"
 	| "zenmux"
+	| "zerobounds"
 	| "zhipu-coding-plan";
 
 /** Providers whose policy declares a `login` flow (the `/login` roster). */
@@ -206,4 +207,5 @@ export type LoginProviderId =
 	| "zai"
 	| "zai-coding-plan"
 	| "zenmux"
+	| "zerobounds"
 	| "zhipu-coding-plan";
