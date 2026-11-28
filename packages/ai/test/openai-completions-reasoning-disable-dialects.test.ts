@@ -141,6 +141,13 @@ describe("Chat Completions reasoning-disable conflict policy (per dialect)", () 
 		expect(payload.reasoning).toBeUndefined();
 	});
 
+	it("sends JSON false for providers whose reasoning_effort off switch is boolean", async () => {
+		const payload = await captureForcedToolPayload(
+			reasoningDialectModel("openai", { reasoningDisableMode: "false-effort" }),
+		);
+		expect(payload.reasoning_effort).toBe(false);
+	});
+
 	it("omits reasoning fields when a non-reasoning model disables reasoning for a forced tool", async () => {
 		const model = { ...reasoningDialectModel("openai"), reasoning: false, thinking: undefined };
 		const { promise, resolve } = Promise.withResolvers<unknown>();

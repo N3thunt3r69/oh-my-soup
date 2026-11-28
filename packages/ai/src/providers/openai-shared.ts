@@ -885,7 +885,7 @@ export type OpenAICompletionsParams = Omit<ChatCompletionCreateParamsStreaming, 
 	};
 	reasoning?: { effort?: string; enabled?: boolean; max_tokens?: number };
 	venice_parameters?: { disable_thinking?: boolean; [key: string]: unknown };
-	reasoning_effort?: string | null;
+	reasoning_effort?: string | false | null;
 	service_tier?: ServiceTier;
 	tool_stream?: boolean;
 	provider?: OpenAICompat["openRouterRouting"];
@@ -1135,6 +1135,9 @@ function encodeChatCompletionsDisabledReasoning(
 	switch (disableMode) {
 		case "none-effort":
 			params.reasoning_effort = "none";
+			break;
+		case "false-effort":
+			params.reasoning_effort = false;
 			break;
 		case "zai-thinking-disabled":
 			params.thinking = { type: "disabled" };

@@ -1,4 +1,5 @@
 import { CHARM_HYPER_API_BASE_URL, normalizeCharmHyperBaseUrl } from "../wire/charm-hyper";
+import { ZEROBOUNDS_API_BASE_URL, normalizeZeroboundsBaseUrl } from "../wire/zerobounds";
 import { CODEX_BASE_URL, CODEX_CLIENT_VERSION } from "../wire/codex";
 import { CURSOR_DEFAULT_BASE_URL } from "../wire/cursor";
 import { type AccountScope, factoryDroidModelCacheProviderId } from "../wire/factory-droid";
@@ -49,6 +50,8 @@ export function getDefaultModelDiscoveryBaseUrl(providerId: string): string | un
 	switch (providerId) {
 		case "charm-hyper":
 			return CHARM_HYPER_API_BASE_URL;
+		case "zerobounds":
+			return ZEROBOUNDS_API_BASE_URL;
 		case "kimi-code":
 			return "https://api.kimi.com/coding/v1";
 		case "meta":
@@ -149,6 +152,8 @@ export function resolveModelCacheProviderId(providerId: string, options: ModelCa
 			// `/v1`-suffixed one; both must land on one namespace.
 			return `charm-hyper:models-v1:${Bun.hash(normalizeCharmHyperBaseUrl(options.baseUrl)).toString(36)}`;
 		}
+		case "zerobounds":
+			return `zerobounds:models-v1:${Bun.hash(normalizeZeroboundsBaseUrl(options.baseUrl)).toString(36)}`;
 		case "kimi-code": {
 			// The `/coding/v1/models` roster depends on the subscription plan behind
 			// the credential, and discovery is authoritative: a namespace without the

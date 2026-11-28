@@ -2489,6 +2489,23 @@ Provider-specific overrides in `packages/catalog/src/compat/rules/providers/zhip
 - **Discovery replacement**: Successful authoritative discovery replaces fallback provider rows rather than retaining retired seed models.
 - Runtime manager: `charmHyperModelManagerOptions` in `packages/catalog/src/provider-models/openai-compat.ts`.
 
+## Zerobounds (`zerobounds`)
+
+### Special casings
+
+- Uses `openai-completions`; authenticated live discovery maps published limits and adds `latest` only when one concrete row is marked as the default. Reasoning off uses the generic boolean `reasoning_effort: false` dialect.
+
+### Auth & usage
+
+- Login kind `api-key` is declared in `packages/catalog/src/compat/rules/auth/zerobounds.kdl`. Environment key: `ZEROBOUNDS_API_KEY`. Validation uses the authenticated `/api/v1/usage` endpoint.
+- Usage reports the account's 5-hour and weekly token windows and the API key's optional cap. Only `invalid_api_key` and `api_key_expired` invalidate credentials; account restrictions and quota/rate/concurrency failures preserve the key.
+
+### Catalog model handling
+
+- **Provider entry (`zerobounds`)**: `packages/catalog/src/compat/rules/providers/zerobounds.kdl` declares default model `latest`.
+- **Discovery replacement**: Successful authoritative discovery replaces stale live rows; no roster snapshot is bundled.
+- Runtime manager: `zeroboundsModelManagerOptions` in `packages/catalog/src/provider-models/openai-compat.ts`.
+
 ## ClinePass (`cline-pass`)
 
 ### Special casings

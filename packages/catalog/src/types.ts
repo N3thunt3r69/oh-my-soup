@@ -295,6 +295,7 @@ export type OpenAIReasoningDisableMode =
 	| "omit"
 	| "lowest-effort"
 	| "none-effort"
+	| "false-effort"
 	| "openrouter-enabled-false"
 	| "cline-enabled-false"
 	| "venice-disable-thinking"

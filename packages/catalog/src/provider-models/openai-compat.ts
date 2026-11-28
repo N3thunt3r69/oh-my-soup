@@ -47,6 +47,7 @@ import {
 import { discoveryFetch, isAnthropicOAuthToken, isRecord, toBoolean, toNumber, toPositiveNumber } from "../utils";
 import { ALIBABA_TOKEN_PLAN_BASE_URL, parseAlibabaTokenPlanCredential } from "../wire/alibaba-token-plan";
 import { normalizeCharmHyperBaseUrl } from "../wire/charm-hyper";
+import { normalizeZeroboundsBaseUrl } from "../wire/zerobounds";
 import { CLINEPASS_API_BASE_URL, clinePassClientHeaders } from "../wire/cline-pass";
 import { CLOUDFLARE_AI_GATEWAY_COMPAT_BASE_URL } from "../wire/cloudflare-ai-gateway";
 import { coreWeaveProjectHeaders } from "../wire/coreweave";
@@ -8199,6 +8200,72 @@ export function charmHyperModelManagerOptions(
 				},
 				fetch: config?.fetch,
 			}),
+	};
+}
+
+// ---------------------------------------------------------------------------
+// Zerobounds
+// ---------------------------------------------------------------------------
+
+interface ZeroboundsModelRecord extends OpenAICompatibleModelRecord {
+	default?: unknown;
+	context_window?: unknown;
+	max_output_tokens?: unknown;
+}
+
+const ZEROBOUNDS_THINKING_CONFIG: ThinkingConfig = {
+	mode: "effort",
+	efforts: [Effort.Low, Effort.High, Effort.Max],
+	defaultLevel: Effort.Low,
+};
+
+/**
+ * Build Zerobounds' authenticated live catalog. The service owns the rolling
+ * `latest` request id; OMS copies metadata from the sole default row without
+ * replacing that request id with a dated model.
+ */
+export function zeroboundsModelManagerOptions(config?: ModelManagerConfig): ModelManagerOptions<"openai-completions"> {
+	const baseUrl = normalizeZeroboundsBaseUrl(config?.baseUrl);
+	const apiKey = config?.apiKey;
+	return {
+		providerId: "zerobounds",
+		cacheProviderId: resolveModelCacheProviderId("zerobounds", { baseUrl }),
+		dynamicModelsAuthoritative: true,
+		dynamicInputAuthoritative: true,
+		dynamicReasoningAuthoritative: true,
+		fetchDynamicModels: !apiKey
+			? undefined
+			: async () => {
+					const defaultModelIds: string[] = [];
+					const discovered = await fetchOpenAICompatibleModels({
+						api: "openai-completions",
+						provider: "zerobounds",
+						baseUrl,
+						apiKey,
+						mapModel: (entry, defaults) => {
+							const record = entry as ZeroboundsModelRecord;
+							if (record.default === true) defaultModelIds.push(defaults.id);
+							return {
+								...defaults,
+								reasoning: true,
+								thinking: ZEROBOUNDS_THINKING_CONFIG,
+								contextWindow: toPositiveNumber(record.context_window, defaults.contextWindow),
+								maxTokens: toPositiveNumber(record.max_output_tokens, defaults.maxTokens),
+							};
+						},
+						fetch: config?.fetch,
+					});
+					if (
+						discovered === null ||
+						defaultModelIds.length !== 1 ||
+						discovered.some(model => model.id === "latest")
+					) {
+						return discovered;
+					}
+					const target = discovered.find(model => model.id === defaultModelIds[0]);
+					if (!target) return discovered;
+					return [...discovered, { ...target, id: "latest", name: `Latest · ${target.id}` }];
+				},
 	};
 }
 

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added Zerobounds as a built-in provider with API-key login, authenticated live model discovery, a rolling `latest` alias, published context/output limits, and `low`/`high`/`max` reasoning controls.
+
 ## [18.20.7] - 2026-11-18
 
 ### Fixed
