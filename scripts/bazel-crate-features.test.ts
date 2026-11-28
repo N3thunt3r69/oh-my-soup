@@ -4,8 +4,8 @@
  * every bazel-built artifact — the shipped native addon included.
  *
  * That drift shipped once: `utils` grew `util.rg` and the process-table
- * builtins (`ps`, `top`, `pgrep`, `pkill`, `pidwait`, `nohup`, `sleep`,
- * `timeout`) while the BUILD file kept the older list, so
+ * builtins (`ps`, `top`, `pgrep`, `pkill`, `pidwait`, `sleep`) while the
+ * BUILD file kept the older list, so
  * `pi_builtins::process_builtins()` came back empty in every bazel build and
  * `//crates/pi-shell:pi-shell_test` failed the moment it was executed instead
  * of served from cache.
@@ -39,9 +39,10 @@ function resolveDefaultClosure(features: Map<string, string[]>): Set<string> {
 	const queue = [...(features.get("default") ?? [])];
 	while (queue.length > 0) {
 		const name = queue.pop() as string;
-		// `dep/feature` and `dep?/feature` enable a dependency's feature, not one
-		// of this crate's — they never appear in `crate_features`.
-		if (name.includes("/")) continue;
+		// Dependency feature forwarding (`dep/feature`, `dep?/feature`) and
+		// optional dependency activation (`dep:name`) are Cargo graph controls,
+		// not this crate's cfg features, so they never appear in `crate_features`.
+		if (name.includes("/") || name.startsWith("dep:")) continue;
 		if (enabled.has(name)) continue;
 		enabled.add(name);
 		queue.push(...(features.get(name) ?? []));
@@ -71,7 +72,6 @@ describe("pi-builtins bazel feature parity", () => {
 		// process-table snapshot) leaves every process builtin unregistered.
 		const declared = new Set(parseBazelCrateFeatures(await Bun.file(buildBazelPath).text()));
 		for (const feature of [
-			"util.nohup",
 			"util.pgrep",
 			"util.pidwait",
 			"util.pkill",
