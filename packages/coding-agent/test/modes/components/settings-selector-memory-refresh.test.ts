@@ -128,6 +128,8 @@ describe("SettingsSelectorComponent memory tab", () => {
 
 	it("hides Hindsight rows again when the backend is switched back to off without leaving the tab", () => {
 		cfgMemoryBackend.set(settings, "hindsight");
+		geometryStub?.restore();
+		geometryStub = stubStdoutGeometry(120, 80);
 		const comp = createSelector();
 		focusMemoryTab(comp);
 		// Width 70 keeps the flat layout so all sections' rows render inline.

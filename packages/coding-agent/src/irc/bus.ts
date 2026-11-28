@@ -429,7 +429,11 @@ export class IrcBus implements IrcBusApi {
 				return;
 			}
 			void this.#findWaitCycle(agentId)
-				.then(cycle => {
+				.then(({ cycle, version }) => {
+					if (version !== this.#waitersVersion) {
+						check();
+						return;
+					}
 					if (cycle) settle({ kind: "abort", error: new IrcWaitCycleError(cycle) });
 				})
 				.catch((error: unknown) => {
@@ -447,7 +451,7 @@ export class IrcBus implements IrcBusApi {
 	 * with an escape to independent work; only a closed blocked set is cyclic.
 	 * Delivery watches never enter this graph — only pending bus waits do.
 	 */
-	async #findWaitCycle(agentId: string): Promise<string[] | undefined> {
+	async #findWaitCycle(agentId: string): Promise<{ cycle?: string[]; version: number }> {
 		const version = this.#waitersVersion;
 		const blocked = new Map<string, Set<string>>();
 		for (const [id, waiters] of this.#waiters) {
@@ -458,12 +462,12 @@ export class IrcBus implements IrcBusApi {
 				try {
 					sources = await waiter.wakeSources();
 				} catch (error) {
-					if (version !== this.#waitersVersion) return this.#findWaitCycle(agentId);
+					if (version !== this.#waitersVersion) return { version };
 					throw error;
 				}
-				// Worker callbacks cross RPC asynchronously; never decide against
-				// a graph whose membership changed while a source was being read.
-				if (version !== this.#waitersVersion) return this.#findWaitCycle(agentId);
+				// Worker callbacks cross RPC asynchronously; let the checks
+				// registered by a newer graph go first, then retry this waiter.
+				if (version !== this.#waitersVersion) return { version };
 				if (sources.independent) {
 					independent = true;
 					break;
@@ -484,7 +488,7 @@ export class IrcBus implements IrcBusApi {
 				}
 			}
 		} while (removed);
-		if (!blocked.has(agentId)) return undefined;
+		if (!blocked.has(agentId)) return { version };
 
 		const path: string[] = [];
 		const positions = new Map<string, number>();
@@ -494,7 +498,7 @@ export class IrcBus implements IrcBusApi {
 			path.push(current);
 			current = blocked.get(current)!.values().next().value!;
 		}
-		return [...path.slice(positions.get(current)!), current];
+		return { cycle: [...path.slice(positions.get(current)!), current], version };
 	}
 
 	/**

@@ -51,8 +51,12 @@ describe.skipIf(process.platform === "win32")("daemon broker runtime dir loss", 
 			await fs.rm(runtimeDir, { recursive: true, force: true });
 			await broker;
 
-			// The same client reconnects: it recreates the token, spawns a fresh broker, and is served.
-			const ping = await client.request({ op: "ping" });
+			// The old socket can close between broker shutdown and the first
+			// replacement request. Once observed, the next request reconnects.
+			const ping = await client.request({ op: "ping" }).catch(async error => {
+				if (!(error instanceof Error) || error.message !== "Daemon broker connection closed") throw error;
+				return client.request({ op: "ping" });
+			});
 			if (ping.op !== "ping") throw new Error(`unexpected daemon result ${ping.op}`);
 			expect(ping.projectDir).toBe(client.projectDir);
 		} finally {

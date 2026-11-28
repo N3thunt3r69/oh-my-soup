@@ -903,7 +903,7 @@ mod utf8_tests {
 
 	#[test]
 	fn incomplete_utf8_at_eof_becomes_replacement() {
-		let mut decoder = utf8_decoder();
+		let mut decoder = OutputDecoder::utf8();
 		assert_eq!(decoder.push(&[0xe4]), "");
 		assert_eq!(decoder.finish(), "\u{FFFD}");
 	}
