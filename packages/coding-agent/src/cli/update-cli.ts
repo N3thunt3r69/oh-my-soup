@@ -36,7 +36,7 @@ import { DEFAULT_NPM_REGISTRY, loadNpmRegistryResolver } from "./npm-registry";
 
 import { cfgUpdateChannel } from "../modes/settings";
 
-const REPO = "pickpocket/oh-my-soup";
+const REPO = "Oh-My-Soup/oh-my-soup";
 const PACKAGE = "@oh-my-soup/pi-coding-agent";
 const HOMEBREW_FORMULA = "pickpocket/tap/oms";
 const MISE_TOOL = "github:pickpocket/oh-my-soup";

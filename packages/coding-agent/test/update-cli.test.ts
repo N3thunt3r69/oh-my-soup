@@ -932,7 +932,7 @@ describe("migrateRenamedInstall transaction", () => {
 
 			await withPlatformAsync("linux", async () => {
 				await expect(migrateRenamedInstall(release, steps)).rejects.toThrow(
-					"curl -fsSL https://raw.githubusercontent.com/pickpocket/oh-my-soup/main/scripts/install.sh",
+					"curl -fsSL https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/main/scripts/install.sh",
 				);
 			});
 			expect(calls).toEqual(["install", "removeOld", "verify", "install", "verify"]);
@@ -948,7 +948,7 @@ describe("migrateRenamedInstall transaction", () => {
 			const { steps } = scriptedSteps({ install: [0, 0], verify: [false, false] });
 			const promise = migrateRenamedInstall(release, steps);
 			await expect(promise).rejects.toThrow(
-				"irm https://raw.githubusercontent.com/pickpocket/oh-my-soup/main/scripts/install.ps1",
+				"irm https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/main/scripts/install.ps1",
 			);
 			await expect(promise).rejects.not.toThrow("| sh");
 		} finally {
@@ -1137,7 +1137,7 @@ describe("update-cli bun cache pruning", () => {
 describe("update-cli release binary integrity", () => {
 	const tag = "v17.1.2";
 	const binaryName = "oms-linux-x64";
-	const url = `https://github.com/pickpocket/oh-my-soup/releases/download/${tag}/${binaryName}`;
+	const url = `https://github.com/Oh-My-Soup/oh-my-soup/releases/download/${tag}/${binaryName}`;
 	const content = "verified binary";
 	const digest = `sha256:${Bun.SHA256.hash(content, "hex")}`;
 
@@ -1384,7 +1384,7 @@ describe("update-cli release binary integrity", () => {
 					state: "uploaded",
 					size: Buffer.byteLength(body),
 					digest: `sha256:${Bun.SHA256.hash(body, "hex")}`,
-					browser_download_url: `https://github.com/pickpocket/oh-my-soup/releases/download/v${version}/${binaryName}`,
+					browser_download_url: `https://github.com/Oh-My-Soup/oh-my-soup/releases/download/v${version}/${binaryName}`,
 				},
 			],
 			...overrides,
@@ -1725,7 +1725,7 @@ describe("update-cli binary-only release gating", () => {
 describe("update-cli script-shim takeover", () => {
 	const version = "18.0.0";
 	const binaryName = "oms-windows-x64.exe";
-	const url = `https://github.com/pickpocket/oh-my-soup/releases/download/v${version}/${binaryName}`;
+	const url = `https://github.com/Oh-My-Soup/oh-my-soup/releases/download/v${version}/${binaryName}`;
 
 	function makeFetch(content: string, prerelease = false): (input: string | URL | Request) => Promise<Response> {
 		const digest = `sha256:${Bun.SHA256.hash(content, "hex")}`;
@@ -2055,7 +2055,7 @@ describe("update-cli script-shim takeover", () => {
 describe("update-cli concurrent binary updates", () => {
 	const version = "999.0.0";
 	const binaryName = "oms-linux-x64";
-	const url = `https://github.com/pickpocket/oh-my-soup/releases/download/v${version}/${binaryName}`;
+	const url = `https://github.com/Oh-My-Soup/oh-my-soup/releases/download/v${version}/${binaryName}`;
 	const payload = Buffer.alloc(2048, 0x41);
 	const digest = `sha256:${Bun.SHA256.hash(payload, "hex")}`;
 

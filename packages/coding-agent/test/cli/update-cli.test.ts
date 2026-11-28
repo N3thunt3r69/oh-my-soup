@@ -64,8 +64,8 @@ describe("runUpdateCommand version source", () => {
 			await Bun.write(omsPath, "#!/bin/sh\necho oms/1.0.0\n");
 			await fs.chmod(omsPath, 0o755);
 			const next = "#!/bin/sh\necho oms/999.0.0\n";
-			const root = "https://api.github.com/repos/pickpocket/oh-my-soup/releases";
-			const downloadRoot = "https://github.com/pickpocket/oh-my-soup/releases/download/v999.0.0/";
+			const root = "https://api.github.com/repos/Oh-My-Soup/oh-my-soup/releases";
+			const downloadRoot = "https://github.com/Oh-My-Soup/oh-my-soup/releases/download/v999.0.0/";
 			const requests: string[] = [];
 			const logs: string[] = [];
 			const progress: UpdateProgress[] = [];
@@ -113,7 +113,7 @@ describe("runUpdateCommand version source", () => {
 			expect(outcome).toEqual({ kind: "installed", version: "999.0.0" });
 			expect(requests.slice(0, 3)).toEqual([
 				`${root}/latest`,
-				"https://raw.githubusercontent.com/pickpocket/oh-my-soup/v999.0.0/packages/coding-agent/package.json",
+				"https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/v999.0.0/packages/coding-agent/package.json",
 				`${root}/tags/v999.0.0`,
 			]);
 			expect(requests).toHaveLength(4);
@@ -186,8 +186,8 @@ describe("getLatestRelease GitHub resolution", () => {
 		expect(release.packages).toEqual({ pkg: "@new/oms", natives: "@new/natives" });
 		expect(shouldForceBinaryUpdate(release, "998.0.0")).toBe(false);
 		expect(urls).toEqual([
-			"https://api.github.com/repos/pickpocket/oh-my-soup/releases/latest",
-			"https://raw.githubusercontent.com/pickpocket/oh-my-soup/v999.1.0/packages/coding-agent/package.json",
+			"https://api.github.com/repos/Oh-My-Soup/oh-my-soup/releases/latest",
+			"https://raw.githubusercontent.com/Oh-My-Soup/oh-my-soup/v999.1.0/packages/coding-agent/package.json",
 		]);
 	});
 
@@ -214,7 +214,7 @@ describe("getLatestRelease GitHub resolution", () => {
 		const release = await getLatestRelease({ channel: "canary" });
 
 		expect(release.version).toBe("999.1.0-canary.1");
-		expect(urls[0]).toBe("https://api.github.com/repos/pickpocket/oh-my-soup/releases?per_page=30");
+		expect(urls[0]).toBe("https://api.github.com/repos/Oh-My-Soup/oh-my-soup/releases?per_page=30");
 	});
 
 	it("keeps current install names when oms.rename points back to the current package", async () => {
@@ -245,7 +245,7 @@ describe("getLatestRelease proxy errors", () => {
 		const fetchStub = Object.assign(
 			async () => {
 				throw new Error(
-					'UnsupportedProxyProtocol fetching "https://api.github.com/repos/pickpocket/oh-my-soup/releases/latest". ' +
+					'UnsupportedProxyProtocol fetching "https://api.github.com/repos/Oh-My-Soup/oh-my-soup/releases/latest". ' +
 						"For more information, pass `verbose: true` in the second argument to fetch()",
 				);
 			},

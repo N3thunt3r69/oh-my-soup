@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `oms update` no longer fails with "GitHub release asset … has an unexpected download URL" now that releases are published from `Oh-My-Soup/oh-my-soup`.
+
 ## [18.20.8] - 2026-11-27
 
 ### Fixed

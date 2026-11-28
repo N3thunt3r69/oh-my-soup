@@ -15,7 +15,7 @@
 import { withTimeoutSignal } from "./fetch-timeout";
 
 /** `owner/repo` the release binaries are published from. */
-export const RELEASE_REPO = "pickpocket/oh-my-soup";
+export const RELEASE_REPO = "Oh-My-Soup/oh-my-soup";
 
 export interface LatestRelease {
 	/** Release tag, e.g. `v17.2.13`. */
