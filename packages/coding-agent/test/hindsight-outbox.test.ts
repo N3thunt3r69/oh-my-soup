@@ -212,6 +212,35 @@ describe("Hindsight retain outbox", () => {
 		expect(tags).toEqual({ project: ["project:alpha"], global: undefined, "other project": ["project:beta"] });
 	});
 
+	it("preserves a call's item order when publication times tie and directory enumeration differs", async () => {
+		const { tool, state } = fixture();
+		await tool.execute("ordered", { items: [{ content: "first" }, { content: "second" }] });
+		const files = await eventFiles();
+		const dir = path.dirname(files[0]);
+		const namesByContent = new Map(
+			await Promise.all(
+				files.map(async file => {
+					const event = (await Bun.file(file).json()) as OutboxEvent;
+					return [event.content, path.basename(file)] as const;
+				}),
+			),
+		);
+		const first = namesByContent.get("first");
+		const second = namesByContent.get("second");
+		if (!first || !second) throw new Error("Expected both queued events");
+		const tied = new Date();
+		await Promise.all(files.map(file => fs.utimes(file, tied, tied)));
+		const realReaddir = fs.readdir;
+		vi.spyOn(fs, "readdir").mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {
+			if (String(args[0]) === dir) return [second, first];
+			return realReaddir(...args);
+		}) as typeof fs.readdir);
+
+		await state.flushRetainQueue();
+
+		expect(requests.map(items => items.map(item => item.content))).toEqual([["first", "second"]]);
+	});
+
 	it("rejects a call that would overflow the outbox without writing any of it", async () => {
 		const { tool } = fixture();
 		await tool.execute("first", { items: [{ content: "kept" }] });
