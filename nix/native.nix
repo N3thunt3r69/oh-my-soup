@@ -3,6 +3,7 @@
   cmake,
   craneLib,
   darwin,
+  gitMinimal,
   lib,
   ninja,
   pipewire,
@@ -70,6 +71,9 @@ let
     cargoExtraArgs = "--locked -p pi-natives ${lib.optionalString withWaylandScreencast "--features wayland-pipewire"}";
     nativeBuildInputs = [
       cmake
+      # btls-sys (wreq's BoringSSL) `git init`s its copied BoringSSL source and
+      # `git apply`s its patches from its build script.
+      gitMinimal
       ninja
       pkg-config
       rustPlatform.bindgenHook
