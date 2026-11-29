@@ -28,7 +28,7 @@ jobs:
       strategy:
          fail-fast: false
          matrix:
-            os: [ubuntu-22.04, ubuntu-24.04-arm, macos-14, macos-15-intel]
+            os: [ubuntu-22.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
       runs-on: ${{ matrix.os }}
       steps:
          - name: curl install.sh | sh
@@ -90,7 +90,7 @@ jobs:
       strategy:
          fail-fast: false
          matrix:
-            os: [macos-14, macos-15-intel]
+            os: [macos-15, macos-15-intel]
       runs-on: ${{ matrix.os }}
       steps:
          - name: brew install pickpocket/tap/oms
@@ -106,7 +106,7 @@ jobs:
       strategy:
          fail-fast: false
          matrix:
-            os: [ubuntu-22.04, macos-14]
+            os: [ubuntu-22.04, macos-15]
       runs-on: ${{ matrix.os }}
       env:
          # mise's `minimum_release_age` defaults to 24h, so a release published
