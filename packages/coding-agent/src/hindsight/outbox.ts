@@ -15,6 +15,7 @@ const QUARANTINE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_EVENTS = 1000;
 const BATCH_SIZE = 16;
 const EVENT_FILE = /^oms-retain-[a-f0-9]{32}\.json$/;
+const ENQUEUE_ORDER = /^[a-f0-9]{16}:[a-f0-9]{4}$/;
 /** Statuses that refuse the request body itself; every other failure is retried. */
 const REJECTED_PAYLOAD_STATUSES = new Set([400, 413, 422]);
 
@@ -32,6 +33,8 @@ export interface OutboxEvent {
 	scope: MemoryWriteScope;
 	tags: string[];
 	timestamp: string;
+	/** Stable input order for events whose filesystem publication times tie; absent on legacy files. */
+	enqueueOrder?: string;
 	content: string;
 	context: string;
 	sessionId: string;
@@ -109,7 +112,14 @@ export class HindsightOutbox {
 	 */
 	async enqueue(call: RetainCall, items: RetainInput[]): Promise<number> {
 		if (!call.sessionId || !call.toolCallId) throw new Error("Hindsight retain requires a session and tool call id.");
-		const events = items.map((item, index) => this.#event(call, item, index));
+		const batch = new Bun.CryptoHasher("sha256")
+			.update(JSON.stringify([call.sessionId, call.toolCallId]))
+			.digest("hex")
+			.slice(0, 16);
+		const timestamp = new Date().toISOString();
+		const events = items.map((item, index) =>
+			this.#event(call, item, index, timestamp, `${batch}:${index.toString(16).padStart(4, "0")}`),
+		);
 		await fs.mkdir(this.#dir, { recursive: true, mode: 0o700 });
 		return withFileLock(path.join(this.#dir, "queue"), async () => {
 			const existing = new Set(await eventFiles(this.#dir));
@@ -172,7 +182,7 @@ export class HindsightOutbox {
 		return result;
 	}
 
-	#event(call: RetainCall, item: RetainInput, index: number): OutboxEvent {
+	#event(call: RetainCall, item: RetainInput, index: number, timestamp: string, enqueueOrder: string): OutboxEvent {
 		const scope = item.scope ?? "project";
 		const context = this.#clean(item.context ?? call.context);
 		const content = this.#clean(item.content);
@@ -184,7 +194,8 @@ export class HindsightOutbox {
 			id: `oms-retain-${new Bun.CryptoHasher("sha256").update(identity).digest("hex").slice(0, 32)}`,
 			scope,
 			tags: scope === "global" ? [] : (call.tags ?? []).map(tag => this.#clean(tag)),
-			timestamp: new Date().toISOString(),
+			timestamp,
+			enqueueOrder,
 			content,
 			context,
 			sessionId: this.#clean(call.sessionId),
@@ -224,7 +235,7 @@ export class HindsightOutbox {
 		// Hindsight unions a request's item tags onto its document(s): one request per tag set, so
 		// untagged global memories never share a request with project-tagged ones.
 		const groups = new Map<string, Pending[]>();
-		for (const entry of pending.sort((a, b) => a.published - b.published)) {
+		for (const entry of pending.sort(comparePending)) {
 			const key = JSON.stringify(entry.event.tags.toSorted());
 			const group = groups.get(key);
 			if (group) group.push(entry);
@@ -368,6 +379,7 @@ async function readEvent(file: string, now: number): Promise<Pending | undefined
 			Array.isArray(event.tags) &&
 			event.tags.every(tag => typeof tag === "string") &&
 			Number.isFinite(Date.parse(event.timestamp)) &&
+			(event.enqueueOrder === undefined || ENQUEUE_ORDER.test(event.enqueueOrder)) &&
 			typeof event.content === "string" &&
 			typeof event.context === "string" &&
 			typeof event.sessionId === "string";
@@ -375,6 +387,14 @@ async function readEvent(file: string, now: number): Promise<Pending | undefined
 	} catch {
 		return undefined;
 	}
+}
+
+function comparePending(a: Pending, b: Pending): number {
+	const published = a.published - b.published;
+	if (published !== 0) return published;
+	const left = a.event.enqueueOrder ?? a.file;
+	const right = b.event.enqueueOrder ?? b.file;
+	return left < right ? -1 : left > right ? 1 : 0;
 }
 
 async function syncDirectory(dir: string): Promise<void> {

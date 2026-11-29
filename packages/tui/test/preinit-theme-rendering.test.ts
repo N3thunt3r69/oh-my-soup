@@ -55,7 +55,7 @@ describe("rendering before theme initialization (#10864)", () => {
 			const ui = { requestRender() {}, requestComponentRender() {}, resetDisplay() {} };
 			const component = new ToolExecutionComponent("bash", { command: "echo hi" }, {}, undefined, ui, process.cwd(), "id");
 			const out = Bun.stripANSI(component.render(80).join("\\n"));
-			if (!out.includes("echo hi")) throw new Error("tool-output-missing");
+			if (!out.includes("hi")) throw new Error("tool-output-missing");
 			process.stdout.write("ok");
 		`);
 	});

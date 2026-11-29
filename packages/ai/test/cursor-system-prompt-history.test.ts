@@ -62,7 +62,7 @@ describe("cursor system prompt on history-bearing roots", () => {
 		expect(root).toEqual([
 			{ role: "system", content: "oms base prompt" },
 			{ role: "system", content: "The project codeword is PERIWINKLE-4821." },
-			{ role: "user", content: "<rules>\nomp base prompt\n\nThe project codeword is PERIWINKLE-4821.\n</rules>" },
+			{ role: "user", content: "<rules>\noms base prompt\n\nThe project codeword is PERIWINKLE-4821.\n</rules>" },
 			{ role: "user", content: [{ type: "text", text: "Reply with just: hi" }] },
 			{ role: "assistant", content: [{ type: "text", text: "hi" }] },
 		]);

@@ -43,7 +43,7 @@ beforeEach(async () => {
 		settings: Settings.isolated({ "browser.enabled": true, "browser.relay": false, "tools.maxTimeout": 0 }),
 	};
 	await createBrowserPrelude(session).invoke(
-		{ action: "open", name: TAB, timeout: 10 },
+		{ action: "open", app: "webkit", name: TAB, timeout: 10 },
 		{ session, toolCallId: "webkit-observation" },
 	);
 	const opened = getTab(TAB);

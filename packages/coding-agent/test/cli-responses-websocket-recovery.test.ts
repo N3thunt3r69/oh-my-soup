@@ -206,12 +206,15 @@ describe("real CLI Responses WebSocket recovery", () => {
 				await withCli(`${fixture.server.url.origin}/v1`, async host => {
 					project = host.project;
 					await host.client.promptAndWait("FIRST_USER", undefined, promptTimeout);
-					const events = await host.client.promptAndWait("RUN_BASH", undefined, promptTimeout);
+					const bashEnded = waitForEvent(
+						host.client,
+						event => event.type === "tool_execution_end" && event.toolName === "bash",
+					);
+					await host.client.promptAndWait("RUN_BASH", undefined, promptTimeout);
+					const bashEnd = await bashEnded;
 					await host.client.promptAndWait("NEXT_USER", undefined, promptTimeout);
 					expect(await Bun.file(host.effect).text()).toBe("x");
-					expect(events.filter(event => event.type === "tool_execution_end")).toMatchObject([
-						{ toolName: "bash", isError: false },
-					]);
+					expect(bashEnd).toMatchObject({ toolName: "bash", isError: false });
 					const messages = await host.client.getMessages();
 					expect(assistantText(messages)).toBe("HELLOTOOL_ACCEPTEDNEXT_ACCEPTED");
 					expect(messages.filter(message => message.role === "toolResult")).toHaveLength(1);
